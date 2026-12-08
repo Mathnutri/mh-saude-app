@@ -1,0 +1,961 @@
+import { sendPush, b64uEncode, b64uDecode } from "./webpush.js";
+
+const TZ = "America/Sao_Paulo";
+const te = new TextEncoder();
+const hoje = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+const json = (obj, status = 200) =>
+  new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+const txt = (v, n) => String(v == null ? "" : v).slice(0, n);
+const ID_RE = /^[a-z0-9]{12}$/;
+
+async function chave(endpoint) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(endpoint)));
+  return "sub:" + [...h].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function novoId() {
+  const a = "abcdefghijkmnpqrstuvwxyz23456789";
+  return [...crypto.getRandomValues(new Uint8Array(12))].map((b) => a[b % a.length]).join("");
+}
+function inscricaoValida(s) {
+  return s && typeof s.endpoint === "string" && /^https:\/\//.test(s.endpoint) && s.endpoint.length < 1000 &&
+    s.keys && typeof s.keys.p256dh === "string" && typeof s.keys.auth === "string";
+}
+function listaNatural(a) {
+  return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " e " + a[a.length - 1];
+}
+// App Premium: Start (ou "A definir") com as funções do app Premium liberadas; o pacote continua o do plano
+const temApp = (pac) => !!pac && (pac.plano === "premium" || !!pac.appPremium);
+function limparPaciente(b) {
+  const plano = ["start", "intermediario", "premium", "adefinir"].includes(b.plano) ? b.plano : "start";
+  const app = plano === "premium" || (plano !== "intermediario" && !!b.appPremium);
+  return {
+    appPremium: plano !== "premium" && app,
+    // parceiro (visibilidade/parceria): tudo do Premium, sem pacote de encontros
+    parceiro: plano === "premium" && !!b.parceiro,
+    nome: txt(b.nome, 40).trim(),
+    plano,
+    retorno: /^\d{4}-\d{2}-\d{2}$/.test(b.retorno || "") ? b.retorno : null,
+    hora: /^\d{2}:\d{2}$/.test(b.hora || "") ? b.hora : null,
+    metas: (Array.isArray(b.metas) ? b.metas : []).map((m) => txt(m, 120).trim()).filter(Boolean).slice(0, 5),
+    supl: app
+      ? (Array.isArray(b.supl) ? b.supl : []).slice(0, 12).map((x) => ({ nome: txt(x && x.nome, 60).trim(), dose: txt(x && x.dose, 30).trim() })).filter((x) => x.nome)
+      : [],
+    obs: txt(b.obs, 600).trim(),
+    protocolos: limparProtocolos(b.protocolos),
+    // pacote: Start = 1 encontro; Premium = 2, 6 ou 12 encontros
+    // Premium: 2, 6, 12 ou personalizado (1 a 60)
+    // Premium com 0 encontros = "A definir · Premium" (mantém as funções Premium)
+    encontros: plano === "premium" && b.parceiro ? 0 : plano === "premium" ? (Number.isInteger(Number(b.encontros)) && Number(b.encontros) >= 0 && Number(b.encontros) <= 60 && b.encontros !== null && b.encontros !== "" ? Number(b.encontros) : 2) : plano === "intermediario" ? 3 : plano === "adefinir" ? 0 : 1,
+    incluso: plano === "premium" ? txt(b.incluso, 140).trim() : "",
+    ...limparPagamento(b),
+    injetaveis: limparInjetaveis(b.injetaveis),
+    avulsos: limparAvulsos(b.avulsos),
+    // calorimetria: a próxima consulta terá o exame? quantas o pacote inclui e quais já foram feitas
+    calorimetria: !!b.calorimetria,
+    calInc: Number.isInteger(Number(b.calInc)) && Number(b.calInc) >= 0 && Number(b.calInc) <= 20 ? Number(b.calInc) : 0,
+    calDatas: [...new Set((Array.isArray(b.calDatas) ? b.calDatas : []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "")))].sort().slice(-20),
+    // consultas de cortesia por indicação, somadas ao acompanhamento atual
+    bonus: (Array.isArray(b.bonus) ? b.bonus : []).slice(0, 10).map((x) => ({ indicado: txt(x && x.indicado, 40).trim(), data: /^\d{4}-\d{2}-\d{2}$/.test(x && x.data || "") ? x.data : partesBR(Date.now()).iso })),
+    realizados: [...new Set((Array.isArray(b.realizados) ? b.realizados : []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "")))].sort().slice(-30),
+  };
+}
+// avaliação física lida do PDF no painel
+function limparAvaliacao(a) {
+  const n = (v) => (typeof v === "number" && isFinite(v) && v >= 0 && v < 100000 ? Math.round(v * 100) / 100 : null);
+  const lista = (l, max) => (Array.isArray(l) ? l : []).slice(0, max).map((x) => ({ n: txt(x && x.n, 40).trim(), v: n(x && x.v) })).filter((x) => x.n && x.v != null);
+  if (!a || !/^\d{4}-\d{2}-\d{2}$/.test(a.data || "")) return null;
+  return {
+    id: /^[a-z0-9]{12}$/.test(a.id || "") ? a.id : novoId(),
+    data: a.data, numero: txt(a.numero, 4), tipo: a.tipo === "bio" ? "bio" : "pregas",
+    altura: n(a.altura), peso: n(a.peso), circ: lista(a.circ, 30), dobras: lista(a.dobras, 20),
+    res: (Array.isArray(a.res) ? a.res : []).slice(0, 20).map((r) => ({ k: txt(r && r.k, 20), n: txt(r && r.n, 40), u: txt(r && r.u, 6), v: n(r && r.v), rec: txt(r && r.rec, 40), sit: txt(r && r.sit, 30) })).filter((r) => r.k && r.v != null),
+    arquivo: txt(a.arquivo, 120), enviado: Date.now(),
+  };
+}
+/* ---------- financeiro (só o painel vê) ---------- */
+const dataOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+const reais = (v) => { const n = Number(v); return isFinite(n) && n >= 0 && n <= 1000000 ? Math.round(n * 100) / 100 : null; };
+const FORMAS = ["pix", "dinheiro", "credito", "debito", "misto"];
+const parcOk = (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 12 ? Number(v) : 1;
+// uma venda pode ser paga em mais de uma forma (ex.: entrada no Pix + cartão, ou dois cartões)
+function limparPagamento(b) {
+  let pags = (Array.isArray(b.pagamentos) ? b.pagamentos : []).slice(0, 6).map((x) => ({
+    valor: reais(x && x.valor), forma: FORMAS.includes(x && x.forma) ? x.forma : null,
+    bandeira: txt(x && x.bandeira, 20).trim(), parcelas: x && x.forma === "credito" ? parcOk(x.parcelas) : 1,
+    data: dataOk(x && x.data) ? x.data : null,          // data em que este pagamento entrou (só o painel vê)
+  })).filter((x) => x.valor || x.forma);
+  if (!pags.length && (b.forma || b.valor)) pags = [{ valor: reais(b.valor), forma: FORMAS.includes(b.forma) ? b.forma : null, bandeira: "", parcelas: parcOk(b.parcelas) }];
+  return {
+    valor: reais(b.valor), pagoEm: dataOk(b.pagoEm) ? b.pagoEm : null,
+    forma: pags.length > 1 ? "misto" : pags[0] ? pags[0].forma : null,
+    parcelas: pags.length === 1 ? pags[0].parcelas : 1, pagamentos: pags,
+  };
+}
+// separa um lançamento pelas datas de pagamento de cada forma; sem data própria vale a data antiga (pagoEm/1º encontro)
+function gruposPagamento(x, padrao) {
+  const pags = x.pagamentos && x.pagamentos.length ? x.pagamentos : [{ valor: x.valor, forma: x.forma, parcelas: x.parcelas, bandeira: "" }];
+  const g = new Map();
+  for (const pg of pags) { const d = pg.data || padrao || null; if (!g.has(d)) g.set(d, []); g.get(d).push(pg); }
+  if (g.size <= 1) return [{ data: [...g.keys()][0] || padrao || null, valor: x.valor || 0, pags }];
+  const arr = [...g.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+    .map(([data, ps]) => ({ data, pags: ps, valor: Math.round(ps.reduce((a, pg) => a + (pg.valor || 0), 0) * 100) / 100 }));
+  const resto = Math.round(((x.valor || 0) - arr.reduce((a, y) => a + y.valor, 0)) * 100) / 100;   // diferença fica na 1ª data: total igual
+  arr[0].valor = Math.round((arr[0].valor + resto) * 100) / 100;
+  return arr;
+}
+// tabela de ativos (valores brutos da tabela do Instituto; o líquido vem do Marcos) e a sua porcentagem
+const CATALOGO_PADRAO = { pct: 20, itens: [
+  // tabela atualizada em 08/12/2026 (vendas antigas mantêm o valor gravado em cada paciente)
+  ["Vitamina D3", 180], ["Coenzima Q10", 275], ["Power B", 200], ["Curcumina", 275], ["Ácido ascórbico", 200], ["ADEK2 600", 428.64],
+  ["Detox", 392.88], ["Antifadiga e Disposição 2", 546.84], ["Antifadiga Mitocondrial 1", 300], ["Hidro Balance", 200],
+  ["Firmeza e Elasticidade da Pele", 200], ["Resveratrol", 275], ["Selênio", 275], ["hCG", 1170], ["Imunidade 2", 175.26],
+].map(([n, bruto]) => ({ n, bruto, liquido: null })) };
+// taxas da maquininha (%): débito e crédito de 1x a 10x, por bandeira
+const credito = (vista, ate6, ate10) => [vista, ate6, ate6, ate6, ate6, ate6, ate10, ate10, ate10, ate10];
+const TAXAS_PADRAO = {
+  Mastercard: { debito: 1.59, credito: credito(2.99, 3.35, 4.19) },
+  Visa: { debito: 1.59, credito: credito(2.99, 3.35, 4.19) },
+  Elo: { debito: 2.59, credito: credito(3.99, 4.35, 5.19) },
+};
+const lerTaxas = async (env) => (await env.SUBS.get("taxas", "json")) || TAXAS_PADRAO;
+// taxa de um pagamento; sem bandeira informada usa Visa/Mastercard (mesma taxa)
+function taxaDe(pg, taxas) {
+  if (pg.forma !== "debito" && pg.forma !== "credito") return { valor: 0 };
+  const t = taxas[pg.bandeira || "Visa"];
+  if (!t) return { valor: 0, semTabela: true };
+  const pct = pg.forma === "debito" ? t.debito : t.credito[Math.min(Math.max(pg.parcelas || 1, 1), t.credito.length) - 1];
+  return { valor: Math.round((pg.valor || 0) * (pct || 0)) / 100, pct };
+}
+const lerCatalogo = async (env) => (await env.SUBS.get("catalogo", "json")) || CATALOGO_PADRAO;
+// compras à parte do pacote (calorimetria, bioimpedância, exames…); "manipulado" fica só por compatibilidade
+const TIPOS_AVULSO = ["calorimetria", "bioimpedancia", "manipulado", "exame", "outro"];
+function limparAvulsos(lista) {
+  return (Array.isArray(lista) ? lista : []).slice(0, 60).map((x) => ({
+    id: /^[a-z0-9]{12}$/.test(x && x.id || "") ? x.id : novoId(),
+    tipo: TIPOS_AVULSO.includes(x && x.tipo) ? x.tipo : "outro", desc: txt(x && x.desc, 80).trim(),
+    ...limparPagamento(x || {}),
+  })).filter((x) => x.valor || x.desc);
+}
+function limparInjetaveis(lista) {
+  return (Array.isArray(lista) ? lista : []).slice(0, 40).map((x) => ({
+    id: /^[a-z0-9]{12}$/.test(x && x.id || "") ? x.id : novoId(),
+    ativo: txt(x && x.ativo, 60).trim(), unidades: txt(x && x.unidades, 20).trim(),
+    qtd: Number.isInteger(Number(x && x.qtd)) && Number(x.qtd) >= 1 && Number(x.qtd) <= 50 ? Number(x.qtd) : (parseInt(x && x.unidades, 10) || 1),
+    ...limparPagamento(x || {}), custo: reais(x && x.custo), liquido: reais(x && x.liquido),
+    aplic: (Array.isArray(x && x.aplic) ? x.aplic : []).slice(0, 30).map((a) => ({
+      consulta: Number.isInteger(Number(a && a.consulta)) && Number(a.consulta) >= 1 && Number(a.consulta) <= 60 ? Number(a.consulta) : null,
+      data: dataOk(a && a.data) ? a.data : null, feita: !!(a && a.feita),
+    })).filter((a) => a.consulta || a.data),
+  })).filter((x) => x.ativo);
+}
+function semFinanceiro(pac) {
+  const { valor, pagoEm, forma, parcelas, pagamentos, injetaveis, avulsos, ...resto } = pac;
+  return { ...resto, historico: (pac.historico || []).map(({ valor, pagoEm, forma, parcelas, pagamentos, ...h }) => h) };
+}
+function limparHistorico(lista, antigo) {
+  const data = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+  return lista.slice(0, 40).map((h, i) => {
+    const plano = ["start", "intermediario", "premium"].includes(h && h.plano) ? h.plano : "start";
+    const n = Number(h && h.encontros);
+    const realizados = [...new Set((Array.isArray(h && h.realizados) ? h.realizados : []).filter(data))].sort().slice(-60);
+    return {
+      plano, encontros: plano === "premium" ? (Number.isInteger(n) && n >= 1 && n <= 60 ? n : 2) : plano === "intermediario" ? 3 : 1,
+      incluso: plano === "premium" ? txt(h.incluso, 140).trim() : "",
+      bonus: (Array.isArray(h.bonus) ? h.bonus : []).slice(0, 10).map((x) => ({ indicado: txt(x && x.indicado, 40).trim(), data: data(x && x.data) ? x.data : null })),
+      ...limparPagamento(h),
+      calInc: Number.isInteger(Number(h.calInc)) ? Math.max(0, Math.min(20, Number(h.calInc))) : 0,
+      calDatas: [...new Set((Array.isArray(h.calDatas) ? h.calDatas : []).filter(data))].sort().slice(-20),
+      realizados, inicio: realizados[0] || null, fim: realizados.slice(-1)[0] || null,
+      encerrado: Number(h.encerrado) || (antigo && antigo[i] && antigo[i].encerrado) || Date.now(),
+    };
+  });
+}
+function limparProtocolos(lista) {
+  const num = (v, min, max) => { const n = Number(String(v ?? "").replace(",", ".")); return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 100) / 100 : null; };
+  return (Array.isArray(lista) ? lista : []).slice(0, 12).map((pr) => {
+    const distancia = num(pr && pr.distancia, 0.1, 300) || 0;
+    return {
+      id: /^[a-z0-9]{8}$/.test(pr && pr.id) ? pr.id : novoId().slice(0, 8),
+      nome: txt(pr && pr.nome, 80).trim() || "Prova",
+      data: /^\d{4}-\d{2}-\d{2}$/.test(pr && pr.data || "") ? pr.data : null,
+      hora: /^\d{2}:\d{2}$/.test(pr && pr.hora || "") ? pr.hora : null,
+      distancia,
+      ritmo: /^\d{1,2}:\d{2}$/.test(pr && pr.ritmo || "") ? pr.ritmo : null,
+      obs: txt(pr && pr.obs, 800).trim(),
+      itens: (Array.isArray(pr && pr.itens) ? pr.itens : []).slice(0, 40).map((it) => {
+        const tipo = ["antes", "km", "depois"].includes(it && it.tipo) ? it.tipo : "km";
+        const valor = tipo === "km" ? num(it.valor, 0, distancia || 300) : num(it.valor, 0, 1440);
+        return { tipo, valor: valor ?? 0, produto: txt(it.produto, 60).trim(), qtd: num(it.qtd, 0, 1000), un: txt(it.un, 20).trim(), obs: txt(it.obs, 140).trim() };
+      }).filter((it) => it.produto),
+    };
+  });
+}
+
+// cadastros anteriores a este recurso: a 1ª consulta é a data do cadastro
+const realizadosDe = (pac) => Array.isArray(pac.realizados) ? pac.realizados : pac.criado ? [partesBR(pac.criado).iso] : [];
+const totalEncontros = (pac) => realizadosDe(pac).length + (pac.historico || []).reduce((a, h) => a + (h.realizados || []).length, 0);
+const metaPac = (pac) => ({ nome: pac.nome, plano: pac.plano, retorno: pac.retorno, hora: pac.hora || null, conf: pac.confirmacao ? pac.confirmacao.resposta : null,
+  ap: !!pac.appPremium, pc: !!pac.parceiro, uc: pac.ultimoCheckin || null, nck: pac.totalCheckins || 0, criado: pac.criado || null, temPlano: !!(pac.cardapio && pac.cardapio.linhas), lr: pac.lembretes || null, cal: !!pac.calorimetria,
+  inj: (pac.injetaveis || []).flatMap((x) => (x.aplic || []).filter((a) => !a.feita).map((a) => ({ c: a.consulta || 0, d: a.data || "", a: (x.ativo || "").slice(0, 24) }))).slice(0, 6),
+  enc: (Number.isInteger(pac.encontros) ? pac.encontros : pac.plano === "premium" ? 2 : pac.plano === "intermediario" ? 3 : pac.plano === "adefinir" ? 0 : 1) + (pac.bonus || []).length, bn: (pac.bonus || []).length, rz: realizadosDe(pac).length, ur: realizadosDe(pac).slice(-1)[0] || null, nac: (pac.historico || []).length + 1, tot: totalEncontros(pac) });
+async function salvarPac(env, pac) {
+  await env.SUBS.put("pac:" + pac.id, JSON.stringify(pac), { metadata: metaPac(pac) });
+}
+
+/* ===== segurança dos dados =====
+   ver:<pid>:<ms>   versão anterior do paciente (guardada antes de salvar/excluir/restaurar pelo painel), 90 dias, até 40 por paciente
+   bkp:<AAAA-MM-DD> cópia diária de todos os dados, 31 dias */
+const VER_MAX = 40, VER_TTL = 90 * 86400, BKP_TTL = 31 * 86400;
+async function listarTudo(env, prefix) {
+  const out = []; let cursor;
+  do { const r = await env.SUBS.list({ prefix, cursor }); out.push(...r.keys); cursor = r.list_complete ? null : r.cursor; } while (cursor);
+  return out;
+}
+async function guardarVersao(env, pid, motivo) {
+  const atual = await env.SUBS.get("pac:" + pid);
+  if (!atual) return;
+  let nome = ""; try { nome = JSON.parse(atual).nome || ""; } catch (e) {}
+  const em = Date.now();
+  await env.SUBS.put(`ver:${pid}:${em}`, atual, { expirationTtl: VER_TTL, metadata: { em, nome, motivo } });
+  const vs = await listarTudo(env, `ver:${pid}:`);
+  if (vs.length > VER_MAX) for (const k of vs.sort((a, b) => a.name.localeCompare(b.name)).slice(0, vs.length - VER_MAX)) await env.SUBS.delete(k.name);
+}
+// tudo o que existe (menos backups e versões), pronto para restaurar ou exportar
+async function montarBackup(env, comInternos) {
+  const dados = {};
+  for (const k of await listarTudo(env, "")) {
+    const pre = k.name.split(":")[0];
+    if (pre === "bkp" || pre === "ver") continue;
+    if (!comInternos && (pre === "sub" || pre === "adm")) continue;   // inscrições de notificação: não vão para fora
+    const v = await env.SUBS.get(k.name);
+    let val = v; try { val = JSON.parse(v); } catch (e) {}
+    dados[k.name] = k.metadata ? { valor: val, metadata: k.metadata } : { valor: val };
+  }
+  return { app: "MH Saúde & Performance", gerado: new Date().toISOString(), versao: 1, dados };
+}
+async function backupDiario(env, agora) {
+  const dia = partesBR(agora).iso;
+  if (await env.SUBS.get("bkp:" + dia, { type: "stream" })) return;
+  const b = await montarBackup(env, true);
+  await env.SUBS.put("bkp:" + dia, JSON.stringify(b), { expirationTtl: BKP_TTL, metadata: { em: Date.now(), chaves: Object.keys(b.dados).length } });
+  console.log("backup diário", dia, Object.keys(b.dados).length);
+}
+const hojeMais = (dias) => {
+  const d = new Date(Date.now() + dias * 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+};
+
+
+/* ---------- avisos para os pacientes ---------- */
+const PUBLICOS = ["todos", "premium", "start", "selecionados"];
+const lerAvisos = async (env) => (await env.SUBS.get("avisos", "json")) || [];
+function alcanca(publico, plano, aviso, pid) {
+  if (publico === "todos") return true;
+  if (publico === "selecionados") return !!(pid && aviso && (aviso.pids || []).includes(pid));
+  if (!plano) return false;
+  return publico === "premium" ? plano === "premium" : plano !== "premium";
+}
+async function enviarLoteAviso(env, aviso, cursor, limite = 30) {
+  const l = await env.SUBS.list({ prefix: "sub:", cursor: cursor || undefined, limit: limite });
+  const base = { tipo: "aviso", id: aviso.id, title: "📣 " + aviso.titulo, body: aviso.texto.length > 170 ? aviso.texto.slice(0, 167) + "…" : aviso.texto, ...(aviso.botoes ? { botoes: aviso.botoes } : {}) };
+  // botão que abre o WhatsApp: o link vai pronto na notificação (com o nome do paciente)
+  const linkWa = (i, nome) => aviso.acoes && aviso.acoes[i] && aviso.acoes[i].wa
+    ? `https://wa.me/${aviso.destino}?text=${encodeURIComponent((aviso.acoes[i].msg || `Olá! Vi o aviso "${aviso.titulo}" no app.`).replace(/\{nome\}/g, nome || "").replace(/\s+([,.!?])/g, "$1"))}` : null;
+  const res = await Promise.all(l.keys.map(async ({ name }) => {
+    try {
+      const reg = await env.SUBS.get(name, "json");
+      if (!reg) return 0;
+      if (aviso.publico !== "todos") {
+        if (!reg.pid) return 0;
+        if (aviso.publico === "selecionados") { if (!(aviso.pids || []).includes(reg.pid)) return 0; }
+        else {
+        const pac = await env.SUBS.get("pac:" + reg.pid, "json");
+        if (!pac || !alcanca(aviso.publico, pac.plano)) return 0;
+        }
+      }
+      let nome = "";
+      if (aviso.acoes && reg.pid) { const pac = await env.SUBS.get("pac:" + reg.pid, "json"); nome = pac ? pac.nome : ""; }
+      const wa = aviso.botoes ? [linkWa(0, nome), linkWa(1, nome)] : null;
+      const r = await sendPush(reg.sub, JSON.stringify({ ...base, pid: reg.pid || null, ...(wa && (wa[0] || wa[1]) ? { wa } : {}) }), env);
+      if (r.status === 404 || r.status === 410) { await env.SUBS.delete(name); return 0; }
+      return r.ok ? 1 : 0;
+    } catch (e) { console.log("aviso falhou", name, e && e.message); return 0; }
+  }));
+  return { enviados: res.reduce((a, b) => a + b, 0), cursor: l.list_complete ? null : l.cursor };
+}
+
+/* ---------- autenticação do painel ---------- */
+async function hmacB64(segredo, dados) {
+  const k = await crypto.subtle.importKey("raw", te.encode(segredo), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return b64uEncode(await crypto.subtle.sign("HMAC", k, te.encode(dados)));
+}
+function iguais(a, b) {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+async function emitirToken(env) {
+  const corpo = b64uEncode(te.encode(JSON.stringify({ exp: Date.now() + 60 * 86400000 })));
+  return corpo + "." + (await hmacB64("token:" + env.ADMIN_SENHA, corpo));
+}
+async function tokenValido(req, env) {
+  if (!env.ADMIN_SENHA) return false;
+  const t = (req.headers.get("authorization") || "").replace(/^Bearer /, "");
+  const [corpo, sig] = t.split(".");
+  if (!corpo || !sig) return false;
+  if (!iguais(sig, await hmacB64("token:" + env.ADMIN_SENHA, corpo))) return false;
+  try { return JSON.parse(new TextDecoder().decode(b64uDecode(corpo))).exp > Date.now(); } catch { return false; }
+}
+
+/* ---------- API ---------- */
+async function api(req, env, url) {
+  const p = url.pathname;
+
+  if (p === "/api/vapid") return json({ key: env.VAPID_PUBLIC_KEY || "" });
+
+  // dados do paciente (público, pelo id secreto do link)
+  const mPac = p.match(/^\/api\/paciente\/([a-z0-9]+)$/);
+  if (mPac && req.method === "GET") {
+    if (!ID_RE.test(mPac[1])) return json({ erro: "não encontrado" }, 404);
+    const pac = await env.SUBS.get("pac:" + mPac[1], "json");
+    if (!pac) return json({ erro: "não encontrado" }, 404);
+    if (await tokenValido(req, env)) return json(pac);          // painel: ficha completa
+    return json(semFinanceiro(pac));                              // paciente: sem valores nem injetáveis
+  }
+
+  const mChk = p.match(/^\/api\/checkins\/([a-z0-9]+)$/);
+  if (mChk && req.method === "GET") {
+    if (!ID_RE.test(mChk[1])) return json({ erro: "não encontrado" }, 404);
+    return json({ checkins: (await env.SUBS.get("chk:" + mChk[1], "json")) || [] });
+  }
+  if (p === "/api/confirmar" && req.method === "POST") {
+    const b = await req.json().catch(() => ({}));
+    if (!ID_RE.test(b.pid || "") || !["confirmo", "remarcar"].includes(b.resposta)) return json({ erro: "dados inválidos" }, 400);
+    const pac = await env.SUBS.get("pac:" + b.pid, "json");
+    if (!pac || !pac.retorno) return json({ erro: "não encontrado" }, 404);
+    pac.confirmacao = { resposta: b.resposta, retorno: pac.retorno, em: Date.now() };
+    await salvarPac(env, pac);
+    return json({ ok: true, confirmacao: pac.confirmacao });
+  }
+  if (p === "/api/checkin" && req.method === "POST") {
+    const b = await req.json().catch(() => ({}));
+    if (!ID_RE.test(b.pid || "")) return json({ erro: "dados inválidos" }, 400);
+    const pac = await env.SUBS.get("pac:" + b.pid, "json");
+    if (!temApp(pac)) return json({ erro: "recurso Premium" }, 403);
+    const ck = {
+      data: hoje(),
+      fome: Math.max(0, Math.min(10, Number(b.fome) || 0)),
+      adesao: txt(b.adesao, 40), sono: txt(b.sono, 20), intestino: txt(b.intestino, 20),
+      treinos: b.treinos === null || b.treinos === "" || b.treinos === undefined || !(Number(b.treinos) >= 0) ? null : Math.min(30, Math.round(Number(b.treinos))),
+      obs: txt(b.obs, 500),
+    };
+    const todos = (await env.SUBS.get("chk:" + b.pid, "json")) || [];
+    const mesmoDia = todos.find((c) => c.data === ck.data);
+    if (mesmoDia && mesmoDia.resp) ck.resp = mesmoDia.resp;           // reenviou no mesmo dia: mantém a resposta do Dr.
+    const lista = todos.filter((c) => c.data !== ck.data);
+    lista.push(ck);
+    lista.sort((a, c) => a.data.localeCompare(c.data));
+    await env.SUBS.put("chk:" + b.pid, JSON.stringify(lista.slice(-104)));
+    pac.ultimoCheckin = ck.data; pac.totalCheckins = lista.length;
+    await salvarPac(env, pac);
+    return json({ ok: true, total: lista.length });
+  }
+
+  if (p === "/api/disparar-teste") {
+    if (!env.TESTE_TOKEN || url.searchParams.get("t") !== env.TESTE_TOKEN) return json({ erro: "não autorizado" }, 403);
+    const tipo = url.searchParams.get("tipo"), agora = Number(url.searchParams.get("agora")) || Date.now();
+    return json({ enviados: tipo === "retorno" ? await lembrarRetornos(env, agora) : tipo === "selos" ? await avisarSelosTempo(env)
+      : tipo === "checkin" ? await lembrarCheckin(env, agora) : tipo === "agendados" ? await enviarAvisosAgendados(env, agora) : await lembrar(env) });
+  }
+
+  // resposta do paciente a um aviso com dois botões (uma chave por paciente: sem disputa entre respostas)
+  if (p === "/api/aviso/responder" && req.method === "POST") {
+    const b = await req.json().catch(() => ({}));
+    if (!ID_RE.test(b.pid || "") || !/^[a-z0-9]{12}$/.test(b.id || "") || ![0, 1].includes(b.resposta)) return json({ erro: "dados inválidos" }, 400);
+    const aviso = (await lerAvisos(env)).find((a) => a.id === b.id);
+    if (!aviso || !aviso.botoes || !(await env.SUBS.get("pac:" + b.pid))) return json({ erro: "aviso não encontrado" }, 404);
+    await env.SUBS.put(`resp:${b.id}:${b.pid}`, JSON.stringify({ r: b.resposta, em: Date.now() }), { metadata: { r: b.resposta } });
+    return json({ ok: true });
+  }
+  if (p === "/api/avisos" && req.method === "GET") {
+    const pid = url.searchParams.get("pid");
+    let plano = null;
+    if (pid && ID_RE.test(pid)) { const pac = await env.SUBS.get("pac:" + pid, "json"); plano = pac ? pac.plano : null; }
+    const agora = Date.now();
+    const avisos = (await lerAvisos(env)).filter((a) => !(a.agendado > agora) && alcanca(a.publico, plano, a, pid))
+      .sort((a, c) => (c.agendado || c.data) - (a.agendado || a.data)).slice(0, 10)
+      .map(({ id, titulo, texto, data, agendado, botoes, acoes, destino, destaque }) => ({ id, titulo, texto, data: agendado || data, ...(botoes ? { botoes, acoes, destino, destaque } : {}) }));
+    return new Response(JSON.stringify({ avisos }), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  }
+
+  // exportação para a cópia automática no Google Drive (chave própria, só leitura)
+  if (p === "/api/backup/exportar" && req.method === "GET") {
+    const tk = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+    await new Promise((r) => setTimeout(r, 300));
+    if (!env.BACKUP_CHAVE || tk.length < 32 || !iguais(tk, env.BACKUP_CHAVE)) return json({ erro: "não autorizado" }, 401);
+    return new Response(JSON.stringify(await montarBackup(env, false)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+  }
+  if (req.method !== "POST" && !((p === "/api/admin/pacientes" || p === "/api/admin/avisos" || p === "/api/admin/financeiro" || p === "/api/admin/catalogo" || p === "/api/admin/taxas") && req.method === "GET")) return json({ erro: "método não permitido" }, 405);
+
+  // ----- painel -----
+  if (p === "/api/admin/login") {
+    const b = await req.json().catch(() => ({}));
+    await new Promise((r) => setTimeout(r, 400)); // freia tentativas
+    if (!env.ADMIN_SENHA || typeof b.senha !== "string" || !iguais(b.senha, env.ADMIN_SENHA)) return json({ erro: "senha incorreta" }, 401);
+    return json({ token: await emitirToken(env) });
+  }
+  if (p.startsWith("/api/admin/")) {
+    if (!(await tokenValido(req, env))) return json({ erro: "não autorizado" }, 401);
+    if (p === "/api/admin/pacientes") {
+      const out = [];
+      let cursor;
+      do {
+        const l = await env.SUBS.list({ prefix: "pac:", cursor });
+        cursor = l.list_complete ? undefined : l.cursor;
+        for (const k of l.keys) {
+          let meta = k.metadata || {};
+          if (!meta.criado || meta.temPlano === undefined || meta.nac === undefined || meta.cal === undefined || meta.inj === undefined) { // cadastro antigo: completa os dados da lista
+            const pac = await env.SUBS.get(k.name, "json");
+            if (pac) { await salvarPac(env, pac); meta = metaPac(pac); }
+          }
+          out.push({ id: k.name.slice(4), ...meta });
+        }
+      } while (cursor);
+      return json({ pacientes: out });
+    }
+    if (p === "/api/admin/avisos") {
+      const respostas = {}; let cursor;
+      do {
+        const l = await env.SUBS.list({ prefix: "resp:", cursor });
+        cursor = l.list_complete ? undefined : l.cursor;
+        for (const k of l.keys) { const [, aid, pid] = k.name.split(":"); (respostas[aid] = respostas[aid] || {})[pid] = k.metadata ? k.metadata.r : null; }
+      } while (cursor);
+      return json({ avisos: (await lerAvisos(env)).map((a) => ({ ...a, respostas: respostas[a.id] || {} })) });
+    }
+    const b = await req.json().catch(() => ({}));
+    // resposta do Dr. ao check-in semanal: fica no check-in, avisa por notificação e aparece ao abrir o app
+    if (p === "/api/admin/responder-checkin") {
+      if (!ID_RE.test(b.pid || "") || !/^\d{4}-\d{2}-\d{2}$/.test(b.data || "")) return json({ erro: "dados inválidos" }, 400);
+      const pac = await env.SUBS.get("pac:" + b.pid, "json");
+      const lista = (await env.SUBS.get("chk:" + b.pid, "json")) || [];
+      const ck = lista.find((c) => c.data === b.data);
+      if (!pac || !ck) return json({ erro: "não encontrado" }, 404);
+      const texto = txt(b.texto, 1000).trim();
+      if (texto) ck.resp = { texto, em: Date.now() }; else delete ck.resp;
+      await env.SUBS.put("chk:" + b.pid, JSON.stringify(lista));
+      if (texto) pac.respCk = { data: b.data, texto, em: ck.resp.em };
+      else if (pac.respCk && pac.respCk.data === b.data) delete pac.respCk;
+      await salvarPac(env, pac);
+      let enviados = 0;
+      if (texto) {
+        const primeiro = (pac.nome || "").split(" ")[0];
+        enviados = await enviarPorPid(env, new Map([[pac.id, { tipo: "resposta", title: "💬 O Dr. Matheus respondeu seu check-in",
+          body: (primeiro ? primeiro + ", " : "") + (texto.length > 110 ? texto.slice(0, 107) + "…" : texto) }]]));
+      }
+      return json({ ok: true, resp: ck.resp || null, enviados });
+    }
+    if (p === "/api/admin/aviso/criar") {
+      const titulo = txt(b.titulo, 60).trim(), texto = txt(b.texto, 600).trim();
+      if (!titulo || !texto) return json({ erro: "escreva o título e a mensagem" }, 400);
+      const publico = PUBLICOS.includes(b.publico) ? b.publico : "todos";
+      const pids = publico === "selecionados" ? [...new Set((Array.isArray(b.pids) ? b.pids : []).filter((x) => ID_RE.test(x)))].slice(0, 500) : undefined;
+      if (publico === "selecionados" && !pids.length) return json({ erro: "escolha pelo menos um paciente" }, 400);
+      const ag = Number(b.agendar);
+      if (b.agendar != null && !(ag > Date.now() + 60000 && ag < Date.now() + 180 * 86400000)) return json({ erro: "escolha uma data e hora no futuro (até 6 meses)" }, 400);
+      const bt = Array.isArray(b.botoes) ? b.botoes.map((x) => txt(x, 24).trim()) : [];
+      const botoes = bt.length === 2 && bt[0] && bt[1] ? bt : null;
+      // cada botão pode abrir o WhatsApp com uma mensagem pronta; um deles pode vir em destaque
+      const acoes = botoes && Array.isArray(b.acoes) ? [0, 1].map((i) => ({ wa: !!(b.acoes[i] && b.acoes[i].wa), msg: txt(b.acoes[i] && b.acoes[i].msg, 400).trim() })) : null;
+      const destino = String(b.destino || "").replace(/\D/g, "");
+      const extras = botoes ? { ...(acoes && acoes.some((x) => x.wa) ? { acoes, destino: /^55\d{10,11}$/.test(destino) ? destino : "554333267030" } : {}), ...([0, 1].includes(b.destaque) ? { destaque: b.destaque } : {}) } : {};
+      const aviso = { id: novoId(), titulo, texto, publico, ...(botoes ? { botoes } : {}), ...extras, ...(pids ? { pids } : {}), data: Date.now(), enviados: 0, ...(b.agendar != null ? { agendado: ag, pendente: true } : {}) };
+      await env.SUBS.put("avisos", JSON.stringify([aviso, ...(await lerAvisos(env))].slice(0, 30)));
+      return json({ ok: true, aviso });
+    }
+    if (p === "/api/admin/aviso/enviar") {
+      const lista = await lerAvisos(env);
+      const aviso = lista.find((a) => a.id === b.id);
+      if (!aviso) return json({ erro: "aviso não encontrado" }, 404);
+      const r = await enviarLoteAviso(env, aviso, typeof b.cursor === "string" ? b.cursor : null);
+      if (r.enviados) {
+        const atual = await lerAvisos(env);
+        const a = atual.find((x) => x.id === b.id);
+        if (a) { a.enviados = (a.enviados || 0) + r.enviados; await env.SUBS.put("avisos", JSON.stringify(atual)); }
+      }
+      return json(r);
+    }
+    // avaliações físicas: incluir (substitui a de mesma data e tipo) ou apagar
+    if (p === "/api/admin/avaliacao" || p === "/api/admin/avaliacao/apagar") {
+      if (!ID_RE.test(b.id || "")) return json({ erro: "paciente inválido" }, 400);
+      const pac = await env.SUBS.get("pac:" + b.id, "json");
+      if (!pac) return json({ erro: "paciente não encontrado" }, 404);
+      let lista = Array.isArray(pac.avaliacoes) ? pac.avaliacoes : [];
+      if (p === "/api/admin/avaliacao") {
+        const av = limparAvaliacao(b.avaliacao);
+        if (!av) return json({ erro: "não encontrei a data da avaliação no PDF" }, 400);
+        lista = lista.filter((x) => !(x.data === av.data && x.tipo === av.tipo));
+        lista.push(av);
+      } else lista = lista.filter((x) => x.id !== b.aid);
+      pac.avaliacoes = lista.sort((x, y) => x.data.localeCompare(y.data)).slice(-40);
+      pac.atualizado = Date.now();
+      await salvarPac(env, pac);
+      return json({ ok: true, paciente: pac });
+    }
+    if (p === "/api/admin/taxas") {
+      if (req.method === "GET") return json(await lerTaxas(env));
+      const t = {};
+      for (const [bd, v] of Object.entries(b || {}).slice(0, 10)) {
+        const n = (x) => { const k = Number(x); return isFinite(k) && k >= 0 && k <= 30 ? Math.round(k * 100) / 100 : 0; };
+        if (!txt(bd, 20).trim() || !v) continue;
+        t[txt(bd, 20).trim()] = { debito: n(v.debito), credito: Array.from({ length: 10 }, (_, i) => n((v.credito || [])[i])) };
+      }
+      await env.SUBS.put("taxas", JSON.stringify(t));
+      return json(t);
+    }
+    if (p === "/api/admin/catalogo") {
+      if (req.method === "GET") return json(await lerCatalogo(env));
+      const pct = Number(b.pct);
+      const cat = { pct: isFinite(pct) && pct >= 0 && pct <= 100 ? pct : 20,
+        itens: (Array.isArray(b.itens) ? b.itens : []).slice(0, 80).map((x) => ({ n: txt(x && x.n, 60).trim(), bruto: reais(x && x.bruto), liquido: reais(x && x.liquido) })).filter((x) => x.n) };
+      await env.SUBS.put("catalogo", JSON.stringify(cat));
+      return json(cat);
+    }
+    // seu celular recebe o aviso da véspera (injetáveis e calorimetrias de amanhã)
+    if (p === "/api/admin/sub") {
+      if (!inscricaoValida(b.sub)) return json({ erro: "inscrição inválida" }, 400);
+      const k = "adm:" + (await chave(b.sub.endpoint)).slice(4);
+      if (b.sair) await env.SUBS.delete(k);
+      else await env.SUBS.put(k, JSON.stringify({ sub: { endpoint: b.sub.endpoint, keys: { p256dh: txt(b.sub.keys.p256dh, 200), auth: txt(b.sub.keys.auth, 100) } }, criado: Date.now() }));
+      return json({ ok: true });
+    }
+    if (p === "/api/admin/teste-vespera") return json(await lembrarVespera(env, Number(b.agora) || Date.now(), !!b.semEnviar));
+    // financeiro: todas as entradas (acompanhamentos e injetáveis) e custos dos injetáveis
+    if (p === "/api/admin/financeiro") {
+      const linhas = [], catalogo = await lerCatalogo(env), taxas = await lerTaxas(env);
+      for (const { id } of await listarPacs(env)) {
+        const pac = await env.SUBS.get("pac:" + id, "json");
+        if (!pac) continue;
+        const nutri = (x, rot, tipo = "nutri") => {
+          if (!x.valor) return;
+          const grupos = gruposPagamento(x, x.pagoEm || (x.realizados || [])[0] || null);
+          grupos.forEach((gr, k) => {
+            const pags = gr.pags.map((pg) => ({ ...pg, taxa: taxaDe(pg, taxas) }));
+            linhas.push({ pid: id, nome: pac.nome, tipo, desc: rot + (grupos.length > 1 ? ` · parte ${k + 1} de ${grupos.length}` : ""), valor: gr.valor, custo: 0, data: gr.data, forma: x.forma, parcelas: x.parcelas,
+              pagamentos: pags, taxa: Math.round(pags.reduce((a, pg) => a + pg.taxa.valor, 0) * 100) / 100, semTabela: pags.some((pg) => pg.taxa.semTabela) });
+          });
+        };
+        (pac.historico || []).forEach((h, i) => nutri(h, `${i + 1}º acompanhamento · ${h.plano === "premium" ? "Premium " + h.encontros : "Start"}`));
+        nutri({ ...pac, realizados: realizadosDe(pac) }, pac.parceiro ? "Parceria" : pac.plano === "premium" ? `Premium ${pac.encontros || ""}`.trim() : pac.plano === "start" ? "Start" : "Acompanhamento");
+        const NOMES_AV = { calorimetria: "Calorimetria", bioimpedancia: "Bioimpedância", manipulado: "Manipulado", exame: "Exame", outro: "Avulso" };
+        for (const av of pac.avulsos || []) nutri(av, NOMES_AV[av.tipo] + (av.desc ? " · " + av.desc : ""), "avulso");
+        for (const inj of pac.injetaveis || []) if (inj.valor || inj.custo) {
+          const cat = catalogo.itens.find((c) => c.n === inj.ativo);
+          const liq = inj.liquido != null ? inj.liquido : cat && cat.liquido != null ? Math.round(cat.liquido * (inj.qtd || 1) * 100) / 100 : null;
+          const grupos = gruposPagamento(inj, inj.pagoEm || null);
+          grupos.forEach((gr, k) => linhas.push({ pid: id, nome: pac.nome, tipo: "inj", desc: inj.ativo + ((inj.qtd || 1) > 1 ? ` · ${inj.qtd} aplicações` : "") + (grupos.length > 1 ? ` · parte ${k + 1} de ${grupos.length}` : ""),
+            valor: gr.valor, custo: k === 0 ? inj.custo || 0 : 0, liquido: k === 0 ? liq : null, comissao: Math.round(gr.valor * catalogo.pct) / 100, data: gr.data, forma: inj.forma, parcelas: inj.parcelas, pagamentos: gr.pags }));
+        }
+      }
+      return json({ linhas, pct: catalogo.pct });
+    }
+    // encerra o acompanhamento atual: guarda no histórico e começa um novo do zero
+    if (p === "/api/admin/encerrar") {
+      if (!ID_RE.test(b.id || "")) return json({ erro: "paciente inválido" }, 400);
+      const pac = await env.SUBS.get("pac:" + b.id, "json");
+      if (!pac) return json({ erro: "paciente não encontrado" }, 404);
+      const feitos = realizadosDe(pac).slice();
+      const pediuRemarcar = pac.confirmacao && pac.confirmacao.retorno === pac.retorno && pac.confirmacao.resposta === "remarcar";
+      const cals = (pac.calDatas || []).slice();
+      if (pac.retorno && pac.retorno <= partesBR(Date.now()).iso) {   // a última consulta já aconteceu: fecha junto com este ciclo
+        if (!pediuRemarcar && !feitos.includes(pac.retorno)) feitos.push(pac.retorno);
+        if (!pediuRemarcar && pac.calorimetria && !cals.includes(pac.retorno)) cals.push(pac.retorno);
+        pac.calorimetria = false;
+        pac.retorno = null; pac.hora = null; delete pac.confirmacao; delete pac.lembreteRetorno;
+      }
+      feitos.sort();
+      pac.historico = [...(pac.historico || []), {
+        plano: pac.plano, encontros: pac.encontros || (pac.plano === "premium" ? 2 : 1), incluso: pac.incluso || "", bonus: pac.bonus || [], calInc: pac.calInc || 0, calDatas: cals.sort(),
+        valor: pac.valor ?? null, pagoEm: pac.pagoEm || null, forma: pac.forma || null, parcelas: pac.parcelas || 1, pagamentos: pac.pagamentos || [],
+        realizados: feitos, inicio: feitos[0] || null, fim: feitos.slice(-1)[0] || null, encerrado: Date.now(),
+      }].slice(-40);
+      pac.realizados = []; pac.bonus = []; pac.calDatas = []; pac.calInc = 0;
+      pac.valor = null; pac.pagoEm = null; pac.forma = null; pac.parcelas = 1; pac.pagamentos = [];
+      pac.plano = pac.plano === "premium" ? "premium" : "adefinir"; pac.encontros = 0; pac.incluso = ""; // Premium continua Premium ("A definir · Premium") // o próximo pacote é escolhido depois (ex.: na próxima consulta)
+      pac.atualizado = Date.now();
+      await salvarPac(env, pac);
+      return json({ ok: true, paciente: pac });
+    }
+    if (p === "/api/admin/aviso/apagar") {
+      for (const k of (await env.SUBS.list({ prefix: "resp:" + txt(b.id, 12) + ":" })).keys) await env.SUBS.delete(k.name);
+      await env.SUBS.put("avisos", JSON.stringify((await lerAvisos(env)).filter((a) => a.id !== b.id)));
+      return json({ ok: true });
+    }
+    if (p === "/api/admin/salvar") {
+      const id = b.id && ID_RE.test(b.id) ? b.id : novoId();
+      const atual = (await env.SUBS.get("pac:" + id, "json")) || {};
+      const pac = { id, ...limparPaciente(b), criado: atual.criado || Date.now(), atualizado: Date.now() };
+      if (!pac.nome) return json({ erro: "informe o nome" }, 400);
+      if (atual.selosAvisados) pac.selosAvisados = atual.selosAvisados;
+      if (b.cardapio === null) { /* removido */ }
+      else if (b.cardapio && Array.isArray(b.cardapio.linhas) && b.cardapio.linhas.length) {
+        pac.cardapio = { linhas: b.cardapio.linhas.slice(0, 1200).map((l) => txt(l, 300)), arquivo: txt(b.cardapio.arquivo, 120), atualizado: Date.now() };
+      } else if (atual.cardapio) pac.cardapio = atual.cardapio;
+      if (atual.ultimoCheckin) { pac.ultimoCheckin = atual.ultimoCheckin; pac.totalCheckins = atual.totalCheckins || 0; }
+      if (atual.respCk) pac.respCk = atual.respCk;   // resposta ao check-in continua aparecendo para o paciente
+      // nova data OU novo horário: a confirmação (ou o pedido de remarcar) anterior deixa de valer
+      if (atual.retorno && atual.retorno === pac.retorno && (atual.hora || "") === (pac.hora || "")){
+        if (atual.confirmacao) pac.confirmacao = atual.confirmacao;
+        if (atual.lembreteRetorno) pac.lembreteRetorno = atual.lembreteRetorno;
+      }
+      // acompanhamentos anteriores: o painel pode corrigir; se não mandar nada, mantém como está
+      if (Array.isArray(b.historico)) pac.historico = limparHistorico(b.historico, atual.historico);
+      else if (Array.isArray(atual.historico)) pac.historico = atual.historico;
+      if (atual.lembretes) pac.lembretes = atual.lembretes;
+      if (Array.isArray(atual.avaliacoes)) pac.avaliacoes = atual.avaliacoes; // a chave inclui data e hora: mudou o retorno, os lembretes voltam a valer
+      // retorno que já aconteceu e foi trocado por uma data nova: conta como encontro realizado
+      const pediuRemarcar = atual.confirmacao && atual.confirmacao.retorno === atual.retorno && atual.confirmacao.resposta === "remarcar";
+      if (atual.retorno && atual.retorno > "1900" && atual.retorno !== pac.retorno && atual.retorno <= partesBR(Date.now()).iso && !pediuRemarcar) {
+        if (!pac.realizados.includes(atual.retorno)) pac.realizados = [...pac.realizados, atual.retorno].sort().slice(-30);
+        if (atual.calorimetria && !pac.calDatas.includes(atual.retorno)) pac.calDatas = [...pac.calDatas, atual.retorno].sort().slice(-20); // calorimetria feita: abate do pacote
+      }
+      if (atual && atual.id) await guardarVersao(env, pac.id, "antes de salvar");
+      await salvarPac(env, pac);
+      return json({ ok: true, paciente: pac });
+    }
+    if (p === "/api/admin/excluir") {
+      if (!ID_RE.test(b.id || "")) return json({ erro: "id inválido" }, 400);
+      await guardarVersao(env, b.id, "excluído");                         // fica na lixeira por 90 dias
+      const chk = await env.SUBS.get("chk:" + b.id);
+      if (chk) await env.SUBS.put(`ver:${b.id}:chk`, chk, { expirationTtl: VER_TTL });
+      await env.SUBS.delete("pac:" + b.id);
+      await env.SUBS.delete("chk:" + b.id);
+      return json({ ok: true });
+    }
+    // versões anteriores de um paciente (ou lixeira: pacientes excluídos)
+    if (p === "/api/admin/versoes") {
+      if (b.pid && !ID_RE.test(b.pid)) return json({ erro: "id inválido" }, 400);
+      const ks = (await listarTudo(env, b.pid ? `ver:${b.pid}:` : "ver:")).filter((k) => k.metadata && k.metadata.em);
+      let lista = ks.map((k) => ({ chave: k.name, pid: k.name.split(":")[1], ...k.metadata })).sort((a, c) => c.em - a.em);
+      if (!b.pid) {   // lixeira: só quem foi excluído e não existe mais
+        const vivos = new Set((await listarTudo(env, "pac:")).map((k) => k.name.slice(4)));
+        const vistos = new Set();
+        lista = lista.filter((v) => v.motivo === "excluído" && !vivos.has(v.pid) && !vistos.has(v.pid) && vistos.add(v.pid));
+      }
+      return json({ versoes: lista.slice(0, 60) });
+    }
+    if (p === "/api/admin/restaurar") {
+      if (!/^ver:[a-z0-9]{12}:\d+$/.test(b.chave || "")) return json({ erro: "versão inválida" }, 400);
+      const pid = b.chave.split(":")[1], v = await env.SUBS.get(b.chave);
+      if (!v) return json({ erro: "versão não encontrada" }, 404);
+      await guardarVersao(env, pid, "antes de restaurar");
+      const pac = JSON.parse(v); pac.atualizado = Date.now();
+      await salvarPac(env, pac);
+      if (!(await env.SUBS.get("chk:" + pid))) { const ck = await env.SUBS.get(`ver:${pid}:chk`); if (ck) await env.SUBS.put("chk:" + pid, ck); }
+      return json({ ok: true, paciente: pac });
+    }
+    // backup completo para baixar no painel
+    if (p === "/api/admin/backup") {
+      const bk = await montarBackup(env, false);
+      const ult = (await listarTudo(env, "bkp:")).map((k) => k.name.slice(4)).sort().slice(-1)[0] || null;
+      if (b.info) return json({ ultimoAutomatico: ult, pacientes: Object.keys(bk.dados).filter((k) => k.startsWith("pac:")).length });
+      return new Response(JSON.stringify(bk, null, 1), { headers: { "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="backup-mh-${partesBR(Date.now()).iso}.json"`, "cache-control": "no-store" } });
+    }
+    return json({ erro: "não encontrado" }, 404);
+  }
+
+  // ----- notificações -----
+  const b = await req.json().catch(() => ({}));
+  if (!inscricaoValida(b.sub)) return json({ erro: "inscrição inválida" }, 400);
+  const k = await chave(b.sub.endpoint);
+  const reg = await env.SUBS.get(k, "json");
+
+  if (p === "/api/sub") {
+    const novo = {
+      sub: { endpoint: b.sub.endpoint, keys: { p256dh: txt(b.sub.keys.p256dh, 200), auth: txt(b.sub.keys.auth, 100) } },
+      pid: ID_RE.test(b.pid || "") ? b.pid : null,
+      nome: txt(b.nome, 40),
+      supl: (Array.isArray(b.supl) ? b.supl : []).slice(0, 12).map((x) => ({ nome: txt(x && x.nome, 60), dose: txt(x && x.dose, 30) })).filter((x) => x.nome),
+      feitos: (reg && reg.feitos) || {},
+      criado: (reg && reg.criado) || Date.now(),
+    };
+    await env.SUBS.put(k, JSON.stringify(novo));
+    return json({ ok: true });
+  }
+  if (!reg) return json({ erro: "não inscrito" }, 404);
+  if (p === "/api/status") {
+    const dia = /^\d{4}-\d{2}-\d{2}$/.test(b.dia) ? b.dia : hoje();
+    const n = await qtdSupl(env, reg);
+    const feitos = b.todos ? Array(n).fill(true) : (Array.isArray(b.feitos) ? b.feitos.slice(0, 12).map(Boolean) : []);
+    reg.feitos = { [dia]: feitos };
+    await env.SUBS.put(k, JSON.stringify(reg));
+    return json({ ok: true });
+  }
+  if (p === "/api/estado") return json({ dia: hoje(), feitos: (reg.feitos || {})[hoje()] || [] });
+  if (p === "/api/sair") { await env.SUBS.delete(k); return json({ ok: true }); }
+  return json({ erro: "não encontrado" }, 404);
+}
+
+async function dadosDoLembrete(env, reg) {
+  if (reg.pid) {
+    const pac = await env.SUBS.get("pac:" + reg.pid, "json");
+    if (!temApp(pac)) return null;
+    return { nome: pac.nome, supl: pac.supl || [] };
+  }
+  return { nome: reg.nome, supl: reg.supl || [] };
+}
+async function qtdSupl(env, reg) {
+  const d = await dadosDoLembrete(env, reg);
+  return d ? d.supl.length : 0;
+}
+
+export async function lembrar(env) {
+  const dia = hoje();
+  let cursor, enviados = 0;
+  do {
+    const l = await env.SUBS.list({ prefix: "sub:", cursor });
+    cursor = l.list_complete ? undefined : l.cursor;
+    for (const { name } of l.keys) {
+      const reg = await env.SUBS.get(name, "json");
+      if (!reg) continue;
+      const d = await dadosDoLembrete(env, reg);
+      if (!d || !d.supl.length) continue;
+      const f = (reg.feitos || {})[dia] || [];
+      const pend = d.supl.filter((_, i) => !f[i]);
+      if (!pend.length) continue;
+      const primeiro = (d.nome || "").split(" ")[0];
+      const body = `${primeiro ? primeiro + ", " : ""}ainda falta tomar ${listaNatural(pend.map((x) => (x.dose ? x.dose + " de " : "") + x.nome.toLowerCase()))} hoje.`;
+      try {
+        const r = await sendPush(reg.sub, JSON.stringify({ title: "💊 Lembrete dos suplementos", body, dia }), env);
+        if (r.status === 404 || r.status === 410) await env.SUBS.delete(name);
+        else if (r.ok) enviados++;
+        else console.log("push recusado", r.status, await r.text());
+      } catch (e) {
+        console.log("falha ao enviar", name, e && e.message);
+      }
+    }
+  } while (cursor);
+  console.log(`lembretes enviados: ${enviados}`);
+  return enviados;
+}
+
+const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+/* ---------- lembretes automáticos (o relógio roda a cada 15 minutos) ---------- */
+const HORA = 3600000, DIA = 24 * HORA;
+// data + hora da consulta (horário de Brasília, UTC-3) em milissegundos; sem hora, considera 12:00
+function instanteBR(data, hora) {
+  const [a, m, d] = data.split("-").map(Number);
+  const [hh, mm] = /^\d{1,2}:\d{2}$/.test(hora || "") ? hora.split(":").map(Number) : [12, 0];
+  return Date.UTC(a, m - 1, d, hh + 3, mm);
+}
+const partesBR = (ms) => { const d = new Date(ms - 3 * HORA); return { iso: d.toISOString().slice(0, 10), dow: d.getUTCDay(), h: d.getUTCHours(), min: d.getUTCMinutes() }; };
+async function listarPacs(env) {
+  const out = []; let cursor;
+  do {
+    const l = await env.SUBS.list({ prefix: "pac:", cursor });
+    cursor = l.list_complete ? undefined : l.cursor;
+    for (const k of l.keys) out.push({ id: k.name.slice(4), m: k.metadata || {} });
+  } while (cursor);
+  return out;
+}
+// envia uma notificação para cada paciente do mapa (pid -> conteúdo)
+async function enviarPorPid(env, msgs) {
+  let enviados = 0, cursor;
+  do {
+    const l = await env.SUBS.list({ prefix: "sub:", cursor });
+    cursor = l.list_complete ? undefined : l.cursor;
+    for (const { name } of l.keys) {
+      const reg = await env.SUBS.get(name, "json");
+      if (!reg || !reg.pid || !msgs.has(reg.pid)) continue;
+      try {
+        const r = await sendPush(reg.sub, JSON.stringify(msgs.get(reg.pid)), env);
+        if (r.status === 404 || r.status === 410) await env.SUBS.delete(name);
+        else if (r.ok) enviados++;
+      } catch (e) { console.log("falha push", e && e.message); }
+    }
+  } while (cursor);
+  return enviados;
+}
+function mensagemRetorno(pac, tipo, conf) {
+  const [a, m, d] = pac.retorno.split("-").map(Number);
+  const dia = DIAS[new Date(Date.UTC(a, m - 1, d, 12)).getUTCDay()];
+  const primeiro = (pac.nome || "").split(" ")[0];
+  const hora = pac.hora ? " às " + pac.hora : "";
+  const data = `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+  const ok = conf === "confirmo";
+  if (tipo === "d1" && pac.calorimetria) return { tipo: "retorno", pid: pac.id, confirmado: ok, title: "🔬 Amanhã: consulta com calorimetria",
+    body: `${primeiro ? primeiro + ", amanhã" : "Amanhã"}, ${dia}${hora}, tem calorimetria. Jejum de 6 h (água liberada), sem cafeína 4 h antes e sem treino intenso 12 h antes. Toque para ver o preparo completo.` };
+  if (tipo === "d1") return { tipo: "retorno", pid: pac.id, confirmado: ok, title: "⏰ Seu retorno é amanhã",
+    body: ok ? `${primeiro ? primeiro + ", te" : "Te"} espero amanhã, ${dia}${hora}. Até lá!` : `${primeiro ? primeiro + ", seu" : "Seu"} retorno com o Dr. Matheus é amanhã, ${dia}${hora}. Você confirma?` };
+  return { tipo: "retorno", pid: pac.id, confirmado: ok, title: ok ? "📅 Seu retorno está chegando" : "📅 Confirme seu retorno",
+    body: `${primeiro ? primeiro + ", seu" : "Seu"} retorno com o Dr. Matheus é ${dia}, ${data}${hora}.` + (ok ? " Presença confirmada ✅" : " Você confirma?") };
+}
+// 3 dias antes e na véspera, no mesmo horário da consulta
+export async function lembrarRetornos(env, agora = Date.now()) {
+  const devidos = [];
+  for (const { id, m } of await listarPacs(env)) {
+    if (!m.retorno || !/^\d{4}-\d{2}-\d{2}$/.test(m.retorno)) continue;
+    const quando = instanteBR(m.retorno, m.hora);
+    if (quando <= agora) continue;
+    const chaveR = m.retorno + " " + (m.hora || "");
+    for (const [tipo, antes] of [["d3", 3 * DIA], ["d1", DIA]]) {
+      const t = quando - antes;
+      if (agora < t || agora - t > 3 * HORA) continue; // fora da janela (ex.: retorno marcado em cima da hora)
+      if (m.lr && m.lr[tipo] === chaveR) continue;
+      devidos.push({ id, tipo, chaveR });
+    }
+  }
+  if (!devidos.length) return 0;
+  const msgs = new Map(), pacs = new Map();
+  for (const x of devidos) {
+    const pac = pacs.get(x.id) || (await env.SUBS.get("pac:" + x.id, "json"));
+    if (!pac) continue;
+    pacs.set(x.id, pac);
+    pac.lembretes = pac.lembretes || {};
+    if (pac.lembretes[x.tipo] === x.chaveR) continue;
+    pac.lembretes[x.tipo] = x.chaveR;
+    if (x.tipo === "d3" && pac.lembreteRetorno === pac.retorno) continue; // já avisado pela versão anterior
+    const conf = pac.confirmacao && pac.confirmacao.retorno === pac.retorno ? pac.confirmacao.resposta : null;
+    if (conf === "remarcar") continue;
+    msgs.set(x.id, mensagemRetorno(pac, x.tipo, conf));
+  }
+  const enviados = msgs.size ? await enviarPorPid(env, msgs) : 0;
+  for (const pac of pacs.values()) await salvarPac(env, pac);
+  console.log(`lembretes de retorno: ${enviados}`);
+  return enviados;
+}
+// domingo 20:00: check-in da semana para quem ainda não enviou (Premium)
+export async function lembrarCheckin(env, agora = Date.now()) {
+  const segunda = partesBR(agora - 6 * DIA).iso;
+  const msgs = new Map();
+  for (const { id, m } of await listarPacs(env)) {
+    if ((m.plano !== "premium" && !m.ap) || (m.uc && m.uc >= segunda)) continue;
+    const primeiro = (m.nome || "").split(" ")[0];
+    msgs.set(id, { tipo: "checkin", title: "📝 Como foi a sua semana?",
+      body: `${primeiro ? primeiro + ", leva" : "Leva"} 1 minutinho. Conte como foi de verdade: é com isso que o seu plano é ajustado.` });
+  }
+  const enviados = msgs.size ? await enviarPorPid(env, msgs) : 0;
+  console.log(`lembretes de check-in: ${enviados}`);
+  return enviados;
+}
+// véspera (18:00): resumo para o Dr. Matheus dos injetáveis e calorimetrias de amanhã
+export async function lembrarVespera(env, agora = Date.now(), semEnviar = false) {
+  const amanha = partesBR(agora + DIA).iso, itens = [], cals = [];
+  for (const { id, m } of await listarPacs(env)) {
+    const pend = m.inj || [];
+    const temCons = m.retorno === amanha && m.conf !== "remarcar";
+    if (temCons && m.cal) cals.push((m.nome || "").split(" ")[0]);
+    const doDia = pend.filter((a) => a.d === amanha || (temCons && a.c && a.c === (m.rz || 0) + 1));
+    if (doDia.length) itens.push(`${(m.nome || "").split(" ")[0]} (${[...new Set(doDia.map((a) => a.a))].join(", ")})`);
+  }
+  if (!itens.length && !cals.length) return { enviados: 0, itens, cals };
+  const corpo = JSON.stringify({ tipo: "vespera", title: itens.length ? `💉 Amanhã: ${itens.length} paciente${itens.length > 1 ? "s" : ""} com injetáveis` : "🔬 Amanhã tem calorimetria",
+    body: [itens.length ? itens.join(" · ") : "", cals.length ? `🔬 Calorimetria: ${cals.join(", ")}` : ""].filter(Boolean).join("\n") });
+  if (semEnviar) return { enviados: 0, itens, cals, corpo };
+  let enviados = 0;
+  for (const { name } of (await env.SUBS.list({ prefix: "adm:" })).keys) {
+    const reg = await env.SUBS.get(name, "json"); if (!reg) continue;
+    try { const r = await sendPush(reg.sub, corpo, env); if (r.status === 404 || r.status === 410) await env.SUBS.delete(name); else if (r.ok) enviados++; } catch (e) {}
+  }
+  return { enviados, itens, cals };
+}
+// avisos programados no painel
+export async function enviarAvisosAgendados(env, agora = Date.now()) {
+  let total = 0;
+  for (const a of (await lerAvisos(env)).filter((x) => x.pendente && x.agendado <= agora)) {
+    const r = await enviarLoteAviso(env, a, a.cursor || null, 45);
+    total += r.enviados;
+    const lista = await lerAvisos(env), x = lista.find((y) => y.id === a.id);
+    if (!x) continue;
+    x.enviados = (x.enviados || 0) + r.enviados;
+    if (r.cursor) x.cursor = r.cursor; else { delete x.cursor; delete x.pendente; }
+    await env.SUBS.put("avisos", JSON.stringify(lista));
+  }
+  return total;
+}
+
+const SELOS_TEMPO = [
+  { id: "jornada-30", dias: 30, nome: "1 Mês de Jornada", desc: "30 dias de acompanhamento" },
+  { id: "jornada-90", dias: 90, nome: "Trimestre de Ouro", desc: "90 dias de acompanhamento" },
+];
+export async function avisarSelosTempo(env) {
+  let cursor, enviados = 0;
+  const marcar = new Map();
+  do {
+    const l = await env.SUBS.list({ prefix: "sub:", cursor });
+    cursor = l.list_complete ? undefined : l.cursor;
+    for (const { name } of l.keys) {
+      const reg = await env.SUBS.get(name, "json");
+      if (!reg || !reg.pid) continue;
+      const pac = await env.SUBS.get("pac:" + reg.pid, "json");
+      if (!pac || !pac.criado) continue;
+      const dias = Math.floor((Date.now() - pac.criado) / 86400000);
+      const ja = new Set([...(pac.selosAvisados || []), ...(marcar.get(pac.id) || [])]);
+      const novo = SELOS_TEMPO.filter((x) => dias >= x.dias && !ja.has(x.id)).pop();
+      if (!novo) continue;
+      try {
+        const r = await sendPush(reg.sub, JSON.stringify({ tipo: "selo", title: "🏅 Nova conquista: " + novo.nome, body: `${(pac.nome || "").split(" ")[0]}, você completou ${novo.desc}! Abra o app para ver seu selo.` }), env);
+        if (r.status === 404 || r.status === 410) await env.SUBS.delete(name);
+        else if (r.ok) enviados++;
+      } catch (e) {}
+      marcar.set(pac.id, [...(marcar.get(pac.id) || []), ...SELOS_TEMPO.filter((x) => dias >= x.dias).map((x) => x.id)]);
+    }
+  } while (cursor);
+  for (const [id, ids] of marcar) {
+    const pac = await env.SUBS.get("pac:" + id, "json");
+    if (pac) { pac.selosAvisados = [...new Set([...(pac.selosAvisados || []), ...ids])]; await salvarPac(env, pac); }
+  }
+  return enviados;
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (url.pathname.startsWith("/api/")) {
+      try { return await api(req, env, url); }
+      catch (e) { console.log(e && e.stack); return json({ erro: "falha interna" }, 500); }
+    }
+    const mP = url.pathname.match(/^\/p\/([a-z0-9]{12})\/?$/);
+    if (mP) {
+      const r = await env.ASSETS.fetch(new Request(new URL("/", url), req));
+      return new HTMLRewriter()
+        .on('link[rel="manifest"]', { element: (el) => el.setAttribute("href", "/m/" + mP[1] + ".webmanifest") })
+        .transform(new Response(r.body, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
+    const mM = url.pathname.match(/^\/m\/([a-z0-9]{12})\.webmanifest$/);
+    if (mM) {
+      return new Response(JSON.stringify({
+        id: "/p/" + mM[1], name: "Nutri MH · Matheus Henrique Nutrição", short_name: "Nutri MH",
+        start_url: "/p/" + mM[1], scope: "/", display: "standalone", background_color: "#f4efe7", theme_color: "#274a24", lang: "pt-BR",
+        icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png" }],
+      }), { headers: { "content-type": "application/manifest+json", "cache-control": "no-store" } });
+    }
+    if (/^\/painel\/?$/.test(url.pathname)) {
+      const r = await env.ASSETS.fetch(new Request(new URL("/", url), req));
+      return new HTMLRewriter()
+        .on('link[rel="manifest"]', { element: (el) => el.setAttribute("href", "/painel.webmanifest") })
+        .on('meta[name="apple-mobile-web-app-title"]', { element: (el) => el.setAttribute("content", "Painel MH") })
+        .on("title", { element: (el) => el.setInnerContent("Painel | Matheus Henrique Nutrição") })
+        .transform(new Response(r.body, { status: r.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
+    }
+    return env.ASSETS.fetch(req);
+  },
+  async scheduled(event, env, ctx) {
+    const agora = event.scheduledTime || Date.now(), u = new Date(agora), h = u.getUTCHours(), inicioHora = u.getUTCMinutes() < 15;
+    const tentar = async (nome, f) => { try { await f(); } catch (e) { console.log("falha em " + nome, e && e.message); } };
+    ctx.waitUntil((async () => {
+      await tentar("avisos agendados", () => enviarAvisosAgendados(env, agora));
+      await tentar("retornos", () => lembrarRetornos(env, agora));
+      if (inicioHora && (h === 15 || h === 23)) await tentar("suplementos", () => lembrar(env)); // 12:00 e 20:00 Brasília
+      if (inicioHora && h === 15) await tentar("selos", () => avisarSelosTempo(env));
+      if (inicioHora && h === 21) await tentar("véspera", () => lembrarVespera(env, agora)); // 18:00 Brasília
+      const b = partesBR(agora);
+      if (b.dow === 0 && b.h === 20 && b.min < 15) await tentar("check-in", () => lembrarCheckin(env, agora)); // domingo 20:00
+      if (b.h === 3) await tentar("backup diário", () => backupDiario(env, agora));   // 03:00 Brasília (se falhar, tenta de novo no próximo quarto de hora)
+    })());
+  },
+};
