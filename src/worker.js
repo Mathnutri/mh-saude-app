@@ -236,6 +236,44 @@ async function montarBackup(env, comInternos) {
   }
   return { app: "MH Saúde & Performance", gerado: new Date().toISOString(), versao: 1, dados };
 }
+// arquivos organizados para a cópia no Google Drive: backup completo + planilhas legíveis + 1 arquivo por paciente
+function arquivosDrive(bk) {
+  const csv = (linhas) => "\ufeff" + linhas.map((l) => l.map((c) => { const t = c == null ? "" : String(c); return /[";\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(";")).join("\r\n");
+  const num = (v) => v == null || v === "" ? "" : String(v).replace(".", ",");
+  const br = (d) => d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split("-").reverse().join("/") : "";
+  const FORMA = { pix: "Pix", dinheiro: "Dinheiro", credito: "Crédito", debito: "Débito", misto: "Misto" };
+  const nomePlano = (x) => x.parceiro ? "Parceiro" : x.plano === "premium" ? (x.encontros ? "Premium " + x.encontros : "Premium · a definir") : x.plano === "adefinir" ? "A definir" : "Start";
+  const pacs = Object.entries(bk.dados).filter(([k]) => k.startsWith("pac:")).map(([, v]) => v.valor).filter((x) => x && x.nome).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const pags = [["Paciente", "Origem", "Descrição", "Valor total", "Forma", "Bandeira", "Parcelas", "Valor desta forma", "Data do pagamento"]];
+  const pagLinhas = (pac, origem, desc, x, padrao) => {
+    if (!x.valor) return;
+    const l = x.pagamentos && x.pagamentos.length ? x.pagamentos : [{ valor: x.valor, forma: x.forma, parcelas: x.parcelas }];
+    for (const pg of l) pags.push([pac.nome, origem, desc, num(x.valor), FORMA[pg.forma] || "", pg.bandeira || "", pg.forma === "credito" ? pg.parcelas || 1 : "", num(pg.valor), br(pg.data || padrao)]);
+  };
+  const aval = [["Paciente", "Data", "Tipo", "Peso (kg)", "Altura (m)", "Resultados"]];
+  const lista = [["Paciente", "Plano atual", "Próxima consulta", "Horário", "Encontros no pacote atual", "Acompanhamentos anteriores", "Total de encontros", "Último check-in", "Cadastro"]];
+  const porPaciente = [];
+  for (const pac of pacs) {
+    const hist = pac.historico || [];
+    lista.push([pac.nome, nomePlano(pac), br(pac.retorno), pac.hora || "", (pac.realizados || []).length, hist.length,
+      (pac.realizados || []).length + hist.reduce((a, h) => a + (h.realizados || []).length, 0), br(pac.ultimoCheckin), pac.criado ? new Date(pac.criado).toISOString().slice(0, 10).split("-").reverse().join("/") : ""]);
+    hist.forEach((h, i) => pagLinhas(pac, `${i + 1}º acompanhamento`, nomePlano(h), h, h.pagoEm || (h.realizados || [])[0]));
+    pagLinhas(pac, "Acompanhamento atual", nomePlano(pac), pac, pac.pagoEm || (pac.realizados || [])[0]);
+    for (const inj of pac.injetaveis || []) pagLinhas(pac, "Injetável", inj.ativo + ((inj.qtd || 1) > 1 ? ` (${inj.qtd} aplicações)` : ""), inj, inj.pagoEm);
+    for (const av of pac.avulsos || []) pagLinhas(pac, "Compra à parte", (av.tipo || "") + (av.desc ? " · " + av.desc : ""), av, av.pagoEm);
+    for (const a of pac.avaliacoes || []) aval.push([pac.nome, br(a.data), a.tipo === "pregas" ? "Dobras" : a.tipo === "bio" ? "Bioimpedância" : a.tipo || "", num(a.peso), num(a.altura),
+      (a.res || []).map((r) => `${r.n}: ${num(r.v)}${r.u || ""}`).join(" | ")]);
+    const ck = (bk.dados["chk:" + pac.id] || {}).valor || [];
+    porPaciente.push({ caminho: `Pacientes/${pac.nome.replace(/[\\/:*?"<>|]/g, "-").trim()}.json`, tipo: "application/json", conteudo: JSON.stringify({ paciente: pac, checkins: ck }, null, 1) });
+  }
+  return [
+    { caminho: "backup-completo.json", tipo: "application/json", conteudo: JSON.stringify(bk) },
+    { caminho: "pacientes.csv", tipo: "text/csv", conteudo: csv(lista) },
+    { caminho: "pagamentos.csv", tipo: "text/csv", conteudo: csv(pags) },
+    { caminho: "avaliacoes-fisicas.csv", tipo: "text/csv", conteudo: csv(aval) },
+    ...porPaciente,
+  ];
+}
 async function backupDiario(env, agora) {
   const dia = partesBR(agora).iso;
   if (await env.SUBS.get("bkp:" + dia, { type: "stream" })) return;
@@ -397,7 +435,9 @@ async function api(req, env, url) {
     const tk = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     await new Promise((r) => setTimeout(r, 300));
     if (!env.BACKUP_CHAVE || tk.length < 32 || !iguais(tk, env.BACKUP_CHAVE)) return json({ erro: "não autorizado" }, 401);
-    return new Response(JSON.stringify(await montarBackup(env, false)), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+    const bk = await montarBackup(env, false);
+    if (url.searchParams.get("formato") === "drive") return json({ pasta: partesBR(Date.now()).iso, arquivos: arquivosDrive(bk) });
+    return new Response(JSON.stringify(bk), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
   if (req.method !== "POST" && !((p === "/api/admin/pacientes" || p === "/api/admin/avisos" || p === "/api/admin/financeiro" || p === "/api/admin/catalogo" || p === "/api/admin/taxas") && req.method === "GET")) return json({ erro: "método não permitido" }, 405);
 
