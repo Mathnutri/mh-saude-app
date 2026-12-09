@@ -771,7 +771,7 @@
 
 <script>
 /* Atualização automática: ao voltar para o app, confere se há versão nova */
-const APP_VERSAO = "20261208172312";
+const APP_VERSAO = "20261209151313";
 const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname);
 (function(){ const m = location.hash.match(/^#p=([a-z0-9]{12})$/); if (m) location.replace("/p/" + m[1]); })();
 const PID_URL = (location.pathname.match(/^\/p\/([a-z0-9]{12})\/?$/) || [])[1] || null;
@@ -3359,7 +3359,7 @@ $("ver-box").addEventListener("toggle", () => { if ($("ver-box").open && pacient
 async function carregarSeguranca(){
   try {
     const i = await apiAdmin("/api/admin/backup", { info: true });
-    $("seg-status").innerHTML = `✅ Backup automático todo dia às 3h (guarda 30 dias)${i.ultimoAutomatico ? ` · último: <b>${dataBR(i.ultimoAutomatico)}</b>` : " · o primeiro sai esta madrugada"}.<br>☁️ Toda segunda-feira uma cópia vai para o seu Google Drive, na pasta “MH Saúde & Performance · Backups”.`;
+    $("seg-status").innerHTML = `✅ Backup automático todo dia às 3h (guarda 30 dias)${i.ultimoAutomatico ? ` · último: <b>${dataBR(i.ultimoAutomatico)}</b>` : " · o primeiro sai esta madrugada"}.<br>☁️ Toda segunda-feira uma cópia vai para o seu Google Drive, na pasta “MH Saúde & Performance · Backups” (fica só a mais recente; a anterior vai para a lixeira do Drive).`;
     const { versoes } = await apiAdmin("/api/admin/versoes", {});
     $("seg-lixeira").innerHTML = versoes.length ? versoes.map((v, i) => `<div class="ver-item"><span>${esc(v.nome || "Paciente")}<small>excluído em ${quandoTxt(v.em)}</small></span><button class="btn btn-leve" type="button" data-l="${i}" style="border:1.5px solid var(--linha);border-radius:10px">Restaurar</button></div>`).join("")
       : `<p class="aviso" style="margin:4px 0 0">Nenhum.</p>`;
