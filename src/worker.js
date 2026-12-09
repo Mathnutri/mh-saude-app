@@ -952,6 +952,21 @@ export async function avisarSelosTempo(env) {
   return enviados;
 }
 
+async function servirVideo(req, env, url) {
+  const r = await env.ASSETS.fetch(new Request(url.toString(), { method: "GET" }));
+  if (!r.ok) return r;
+  const buf = new Uint8Array(await r.arrayBuffer()), total = buf.length;
+  const base = { "content-type": "video/mp4", "accept-ranges": "bytes", "cache-control": "public, max-age=86400" };
+  const m = (req.headers.get("range") || "").match(/bytes=(\d*)-(\d*)/);
+  if (!m || (m[1] === "" && m[2] === "")) return new Response(req.method === "HEAD" ? null : buf, { headers: { ...base, "content-length": String(total) } });
+  let ini, fim;
+  if (m[1] === "") { ini = Math.max(0, total - Number(m[2])); fim = total - 1; }   // últimos N bytes
+  else { ini = Number(m[1]); fim = m[2] === "" ? total - 1 : Math.min(Number(m[2]), total - 1); }
+  if (ini >= total || ini > fim) return new Response(null, { status: 416, headers: { ...base, "content-range": `bytes */${total}` } });
+  return new Response(req.method === "HEAD" ? null : buf.slice(ini, fim + 1), { status: 206,
+    headers: { ...base, "content-range": `bytes ${ini}-${fim}/${total}`, "content-length": String(fim - ini + 1) } });
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -982,6 +997,8 @@ export default {
         .on("title", { element: (el) => el.setInnerContent("Painel | Matheus Henrique Nutrição") })
         .transform(new Response(r.body, { status: r.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
+    // vídeos do tutorial: o iPhone só toca vídeo se o servidor responder por partes (Range / 206)
+    if (/^\/tutorial-(ios|android)\.mp4$/.test(url.pathname)) return servirVideo(req, env, url);
     return env.ASSETS.fetch(req);
   },
   async scheduled(event, env, ctx) {
