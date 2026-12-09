@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-title" content="Nutri MH">
 <title>MH Saúde & Performance | Dr. Matheus Henrique</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;700&family=Fraunces:opsz,wght@9..144,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -448,6 +448,77 @@
   .pc-previa div{padding:7px 0;border-bottom:1px solid var(--linha)}
   .pc-previa b{display:block;font-size:14px;color:var(--verde)}.pc-previa small{color:var(--suave)}
   .fontes{margin-top:14px;font-size:12px;color:var(--suave);line-height:1.5}.fontes summary{cursor:pointer;font-weight:600}
+
+  /* ===================== Visual do paciente: minimalista de luxo (A) + Premium escuro (B) ===================== */
+  body.modo-pac{--bege:#fbf8f2;--branco:#ffffff;--linha:#ebe4d5;--suave:#6b7266;--ouro-txt:#7d6a3c;background:var(--bege);padding-bottom:96px}
+  body.modo-pac header{background:transparent;color:var(--texto);display:grid;grid-template-columns:54px 1fr;column-gap:12px;align-items:center;text-align:left;padding:18px 20px 4px;max-width:620px;margin:0 auto}
+  body.modo-pac header .logo{grid-row:span 2;align-self:center}
+  body.modo-pac header h1{align-self:end}body.modo-pac header p{align-self:start}
+  body.modo-pac header .logo{width:54px;height:54px;border-radius:0;border:0;background:transparent;margin:0;object-fit:contain;flex:none}
+  body.modo-pac header h1{font-family:Fraunces,Georgia,serif;font-weight:400;font-size:21px;margin:0;color:var(--verde)}
+  body.modo-pac header p{font-size:13px;color:var(--suave);opacity:1;margin-top:2px}
+  body.modo-pac main{padding:0 16px 20px}
+  body.modo-pac h2{font-weight:400;font-size:22px;letter-spacing:-.005em}
+  body.modo-pac .card{border-radius:20px;padding:20px;border:1px solid var(--linha);box-shadow:none;background:var(--branco)}
+  body.modo-pac .refeicao h3{font-weight:400;font-size:20px}
+  body.modo-pac .refeicao .hora{color:var(--ouro-txt);letter-spacing:.14em;font-size:12px}
+  body.modo-pac .btn{border-radius:999px}
+  body.modo-pac .btn-ouro{background:var(--verde);color:#f4efe7}
+  body.modo-pac .trocar{background:#f3eee2;color:var(--verde)}
+  body.modo-pac .destaque{font-weight:300}
+  body.modo-pac #banner-supl{margin:14px 0 16px;background:#fff;border:1px solid var(--ouro);color:var(--texto);box-shadow:none;border-radius:20px}
+  body.modo-pac #banner-supl .btn-verde{background:var(--verde)}
+  body.modo-pac #banner-supl:not(.oculto) + .abas, body.modo-pac #banner-supl.oculto + .abas{margin:0}
+  /* navegação embaixo, com ícones */
+  body.modo-pac .abas{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;border-radius:0;box-shadow:none;background:rgba(251,248,242,.96);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--linha);padding:6px 6px calc(8px + env(safe-area-inset-bottom));gap:0;justify-content:center}
+  body.modo-pac .abas button{flex:1;max-width:120px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px;border-radius:12px;font:500 11px "Bricolage Grotesque",sans-serif;color:var(--suave);background:transparent}
+  body.modo-pac .abas button svg{width:23px;height:23px}
+  body.modo-pac .abas button.ativa{background:transparent;color:var(--verde);font-weight:700}
+  body.modo-pac .abas button.ativa::after{content:"";width:4px;height:4px;border-radius:2px;background:var(--ouro);margin-top:1px}
+  body.modo-pac footer{padding-bottom:20px}
+  /* Premium: escuro elegante */
+  body.modo-pac.modo-premium{background:#0e1a0d}
+  body.modo-pac.modo-premium header h1{color:#f4efe7}
+  body.modo-pac.modo-premium header p{color:#b8b2a3}
+  body.modo-pac.modo-premium .abas{background:rgba(14,26,13,.96);border-top-color:#22351f}
+  body.modo-pac.modo-premium .abas button{color:#b8b2a3}
+  body.modo-pac.modo-premium .abas button.ativa{color:#e3c77a}
+  body.modo-pac.modo-premium #banner-supl{background:#142313;border-color:#c9a752;color:#f4efe7}
+  body.modo-pac .pr-topo{background:#142a13;border:1px solid #2a3f27;border-radius:24px}
+  body.modo-pac .pr-topo h2{font-weight:400}
+  body.modo-pac .pr-selo{background:transparent;border:1px solid #c9a752;color:#e3c77a}
+  body.modo-pac .pr-card{background:#142313;border:1px solid #22351f;border-radius:20px}
+  body.modo-pac .pr-card h3{font-weight:400;color:#e3c77a}
+  body.modo-pac .pr-card .campo,body.modo-pac .pr-card select,body.modo-pac .pr-card textarea{background:#1b2f19;border-color:#2e4429}
+  body.modo-pac .pr-cta{background:#c9a752;color:#0e1a0d;border-radius:999px}
+  body.modo-pac .btn-premium{background:#0e1a0d;border:1px solid #c9a752;border-radius:20px;box-shadow:none}
+  body.modo-pac .btn-premium b{color:#e3c77a;font-family:Fraunces,Georgia,serif;font-weight:400;font-size:18px}
+  /* Performance (dashboard) */
+  .pf-aneis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;text-align:center}
+  .pf-aneis svg{width:100%;max-width:96px;height:auto;display:block;margin:0 auto}
+  .pf-aneis small{display:block;font-size:12px;color:var(--suave);margin-top:4px}
+  .pf-hero{background:var(--verde);color:#f4efe7;border-radius:24px;padding:20px 16px 18px;margin-bottom:14px}
+  .pf-hero .pf-aneis small{color:#d9d2c2}
+  .pf-hero h2{color:#f4efe7;font-size:18px;margin:0 0 14px}
+  .pf-nums{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:14px}
+  .pf-num{background:#fff;border:1px solid var(--linha);border-radius:20px;padding:16px}
+  .pf-num small{display:block;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ouro-txt,#7d6a3c)}
+  .pf-num b{display:block;font-size:28px;font-weight:800;letter-spacing:-.02em;margin-top:6px;color:var(--texto)}
+  .pf-num span{font-size:13px;font-weight:600}
+  .pf-bom{color:#2f6b2a}.pf-ruim{color:#a4462b}
+  .pf-pacote{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin-top:12px}
+  .pf-pacote i{height:30px;border-radius:9px;background:#ece5d6}
+  .pf-pacote i.ok{background:var(--verde)}.pf-pacote i.prox{background:#fff;border:2px solid var(--ouro)}
+  /* Assistente (IA) */
+  .ia-msgs{display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow:auto;padding:4px 2px 8px}
+  .ia-msg{max-width:86%;padding:10px 13px;border-radius:16px;font-size:15px;line-height:1.45;white-space:pre-wrap}
+  .ia-msg.eu{align-self:flex-end;background:#c9a752;color:#0e1a0d;border-bottom-right-radius:6px}
+  .ia-msg.ia{align-self:flex-start;background:#1f3a1c;color:#f4efe7;border-bottom-left-radius:6px}
+  .ia-form{display:flex;gap:8px;margin-top:8px}
+  .ia-form textarea{flex:1;min-height:46px;max-height:120px;resize:none;border-radius:16px}
+  .ia-form button{flex:none;border-radius:999px;padding:0 18px}
+  .ia-sug{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .ia-sug button{border:1px solid #2e4429;background:transparent;color:#e3c77a;border-radius:999px;padding:7px 12px;font:500 13px "Bricolage Grotesque",sans-serif;cursor:pointer}
   footer{text-align:center;font-size:13px;color:var(--suave);padding:22px 16px 36px}
   footer .whats{display:inline-block;margin-top:10px;background:#1f7a3a;color:#fff;text-decoration:none;font-weight:700;padding:12px 18px;border-radius:12px}
   footer .tel{margin-top:6px;font-size:12px}
@@ -466,6 +537,7 @@
     <button id="aba-livre" class="oculto" onclick="mostrarAba('livre')">Troca rápida</button><!-- desativada por enquanto -->
     <button id="aba-plano" class="ativa" onclick="mostrarAba('plano')">Meu plano</button>
     <button id="aba-acomp" onclick="mostrarAba('acomp')">Acompanhamento</button>
+    <button id="aba-perf" class="oculto" onclick="mostrarAba('perf')">Performance</button>
     <button id="aba-aval" class="oculto" onclick="mostrarAba('aval')">Avaliação</button>
   </div>
 
@@ -523,6 +595,7 @@
 
   <!-- ================= ACOMPANHAMENTO ================= -->
   <section id="aval" class="oculto"><div id="aval-conteudo"></div></section>
+  <section id="perf" class="oculto"><div id="perf-conteudo"></div></section>
 <section id="acomp" class="oculto"><div id="avisos-app"></div><div id="acomp-conteudo"></div></section>
 
   <!-- ================= ÁREA PREMIUM ================= -->
@@ -548,6 +621,15 @@
           <button class="btn btn-verde" id="seg-baixar" type="button" style="width:100%">⬇️ Baixar backup completo agora</button>
           <small class="pg-tit" style="display:block;margin-top:14px">🗑️ Lixeira · pacientes excluídos (90 dias)</small>
           <div id="seg-lixeira"><p class="aviso" style="margin:4px 0 0">Nenhum.</p></div>
+        </details>
+        <details class="av-det" id="ia-box" style="margin-top:8px"><summary>✨ Assistente com IA (Premium)</summary>
+          <p class="aviso" id="ia-cfg-status" style="margin:8px 0">Carregando…</p>
+          <label for="ia-chave">Chave da API da Anthropic</label>
+          <input id="ia-chave" class="campo" type="password" autocomplete="off" placeholder="sk-ant-… (deixe vazio para manter a atual)">
+          <div style="display:flex;gap:8px"><div style="flex:1"><label for="ia-limite">Perguntas por paciente/dia</label><input id="ia-limite" class="campo" type="number" min="1" max="50"></div>
+            <div style="flex:1"><label for="ia-teto">Teto no mês (todos)</label><input id="ia-teto" class="campo" type="number" min="50" max="20000"></div></div>
+          <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ia-ativo"> Ligar o assistente para os pacientes Premium</label>
+          <button class="btn btn-verde" id="ia-salvar" type="button" style="width:100%;margin-top:10px">Salvar</button>
         </details>
         <button class="btn btn-leve" id="adm-push" type="button" style="width:100%;margin-top:6px;font-size:14px">🔔 Receber no meu celular o aviso da véspera (injetáveis e calorimetrias)</button>
         <input id="pn-busca" class="campo" type="search" placeholder="Buscar por nome" style="margin-top:12px">
@@ -716,6 +798,9 @@
       <div id="pn-evolucao" class="oculto" style="margin-top:18px;border-top:1px solid var(--linha);padding-top:14px">
         <h2>📈 Evolução e check-ins</h2><div id="pn-evo-conteudo"></div>
       </div>
+      <div id="pn-ia" class="oculto" style="margin-top:18px;border-top:1px solid var(--linha);padding-top:14px">
+        <h2>✨ Conversas com o assistente</h2><div id="pn-ia-lista" style="max-height:420px;overflow:auto"></div>
+      </div>
       <div id="pn-protocolos" class="oculto" style="margin-top:18px;border-top:1px solid var(--linha);padding-top:14px">
         <h2>🏃 Protocolos de prova <span class="selo" style="margin:0 0 0 6px;padding:2px 8px;font-size:10px;vertical-align:middle">Premium</span></h2>
         <p class="aviso" style="margin-top:-4px">Estratégia de suplementação para provas: antes da largada, km a km e depois da chegada.</p>
@@ -778,7 +863,7 @@
 
 <script>
 /* Atualização automática: ao voltar para o app, confere se há versão nova */
-const APP_VERSAO = "20261209154850";
+const APP_VERSAO = "20261209163750";
 const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname);
 (function(){ const m = location.hash.match(/^#p=([a-z0-9]{12})$/); if (m) location.replace("/p/" + m[1]); })();
 const PID_URL = (location.pathname.match(/^\/p\/([a-z0-9]{12})\/?$/) || [])[1] || null;
@@ -1089,9 +1174,10 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
 
 function mostrarAba(a){
-  for (const id of ["livre","plano","acomp","aval","painel","premium"]) $(id).classList.toggle("oculto", a !== id);
-  for (const id of ["livre","plano","acomp","aval"]) $("aba-" + id).classList.toggle("ativa", a === id || (a === "premium" && id === "acomp"));
-  document.body.classList.toggle("modo-premium", a === "premium");
+  for (const id of ["livre","plano","acomp","aval","perf","painel","premium"]) $(id).classList.toggle("oculto", a !== id);
+  for (const id of ["livre","plano","acomp","aval","perf"]) $("aba-" + id).classList.toggle("ativa", a === id || (a === "premium" && id === "acomp"));
+  if (a === "perf") renderPerformance();
+  document.body.classList.toggle("modo-premium", a === "premium"); trocarLogoPremium(a === "premium");
   if (a === "acomp") { renderAcomp(); renderAvisos(); }
   if (a === "premium") renderPremium();
   if (a === "aval") renderAvaliacao();
@@ -1638,7 +1724,7 @@ async function renderPremium(){
     el.innerHTML = h; $("pr-voltar").onclick = () => mostrarAba("acomp"); return;
   }
   h += cardProtocolosPaciente(A);
-  h += `<div id="pr-resps"></div><div class="pr-card"><h3>📈 Minha evolução</h3><div id="pr-evo"><p class="pr-suave">Carregando…</p></div></div>
+  h += `<div id="pr-resps"></div><div id="ia-card"></div><div class="pr-card"><h3>📈 Minha evolução</h3><div id="pr-evo"><p class="pr-suave">Carregando…</p></div></div>
     <div class="pr-card" id="ck-card"><h3>📝 Check-in semanal</h3><p class="pr-suave">Responda uma vez por semana. O Dr. Matheus acompanha tudo pelo painel.</p>
       <p class="ck-sincero">Conte a semana como ela foi, inclusive o que não saiu como o planejado. É esse retrato real que permite ajustar o plano a você.</p>
       <label for="ck-fome">Fome média na semana: <b id="ck-fome-v">5</b>/10</label><input id="ck-fome" type="range" min="0" max="10" value="5">
@@ -1656,6 +1742,7 @@ async function renderPremium(){
   $("ck-fome").oninput = () => $("ck-fome-v").textContent = $("ck-fome").value;
   $("ck-enviar").onclick = enviarCheckin;
   el.querySelectorAll(".pt-item").forEach(b => b.onclick = () => abrirProtocoloPaciente(b.dataset.pt));
+  montarAssistente();
   const ck = await carregarCheckins();
   desenharEvolucao(A, ck);
   verificarSelos();
@@ -1997,7 +2084,7 @@ async function abrirPaciente(id){
   $("pn-salvo").textContent = ""; $("p-saida").classList.add("oculto"); $("pn-excluir").classList.add("oculto");
   ["p-nome","p-retorno","p-hora","p-m1","p-m2","p-m3","p-obs"].forEach(c => $(c).value = "");
   $("p-semret").checked = false; aplicarSemRetorno(false, true);
-  $("p-conf").textContent = ""; $("pn-evolucao").classList.add("oculto");
+  $("p-conf").textContent = ""; $("pn-evolucao").classList.add("oculto"); $("pn-ia").classList.add("oculto");
   planoEnvio = undefined; $("pc-previa").innerHTML = ""; mostrarStatusCardapio(null);
   protocolosEdit = []; protEditIdx = null; $("pt-editor").classList.add("oculto"); $("pt-novo").classList.remove("oculto"); desenharProtocolosPainel();
   $("p-plano").value = "start"; $("p-app").checked = false; $("p-supl").innerHTML = ""; $("p-encontros").value = "2"; $("p-enc-num").value = ""; $("p-incluso").value = ""; $("p-cal").checked = false; calDatasEdit = []; $("p-calinc").value = "1"; desenharHistorico(null); desenharAvaliacoesPainel(null); $("pa-previa").innerHTML = ""; avaliacaoPendente = null; bonusEdit = []; realizadosEdit = [hojeISO()]; desenharRealizados();   // novo cadastro: a consulta de hoje é o 1º encontro
@@ -2023,7 +2110,7 @@ async function abrirPaciente(id){
       realizadosEdit = (Array.isArray(p.realizados) ? p.realizados : p.criado ? [hojeISO(new Date(p.criado))] : []).slice(); desenharRealizados();
       $("p-hora").value = p.hora || "";
       $("p-conf").textContent = statusConf(p, true);
-      if (p.plano === "premium" || p.appPremium) carregarEvolucaoPainel(p);
+      if (p.plano === "premium" || p.appPremium) { carregarEvolucaoPainel(p); carregarConversasIa(p.id); }
       desenharResumoPac(p); $("ver-box").open = false; $("ver-box").classList.remove("oculto");
       (p.metas || []).slice(0,3).forEach((m,i) => $("p-m" + (i+1)).value = m);
       (p.supl || []).forEach(x => addSupl(x.nome, x.dose));
@@ -2271,7 +2358,7 @@ function lerHash(){
   }
 }
 window.addEventListener("hashchange", () => { if (!MODO_PAINEL) lerHash(); });
-setTimeout(() => { if (MODO_PAINEL) abrirPainel(); else lerHash(); }, 0);
+setTimeout(() => { if (MODO_PAINEL) abrirPainel(); else { prepararVisualPaciente(); lerHash(); } }, 0);
 /* ---- Suplementos (Premium) ---- */
 const CHAVE_SUPL = "mh-supl-v1", CHAVE_ADIAR = "mh-supl-adiar-v1";
 function addSupl(nome, dose){
@@ -2866,6 +2953,7 @@ function ligarComparativo(lista){
 function atualizarAbaAvaliacao(){
   const A = lerJSON(CHAVE_ACOMP);
   $("aba-aval").classList.toggle("oculto", !(A && (A.avaliacoes || []).length) || MODO_PAINEL);
+  if ($("aba-perf")) $("aba-perf").classList.toggle("oculto", !A || MODO_PAINEL);
 }
 
 /* painel: enviar / apagar avaliações */
@@ -3329,7 +3417,7 @@ $("tx-salvar").onclick = async () => {
 function mostrarSecaoPac(sec){
   document.querySelectorAll("#pe-abas [data-pe]").forEach(b => b.classList.toggle("ativa", b.dataset.pe === sec));
   document.querySelectorAll("#pn-edicao .pe-sec").forEach(x => x.classList.toggle("oculto", x.dataset.sec !== sec));
-  if (sec === "evo"){ const temAlgo = !$("pn-evolucao").classList.contains("oculto") || !$("pn-protocolos").classList.contains("oculto"); document.querySelector("#pn-edicao .pe-vazio").classList.toggle("oculto", temAlgo); }
+  if (sec === "evo"){ const temAlgo = !$("pn-evolucao").classList.contains("oculto") || !$("pn-protocolos").classList.contains("oculto") || !$("pn-ia").classList.contains("oculto"); document.querySelector("#pn-edicao .pe-vazio").classList.toggle("oculto", temAlgo); }
   const abas = $("pe-abas"); if (abas.getBoundingClientRect().top < 0) abas.scrollIntoView({ block:"start" });
 }
 document.querySelectorAll("#pe-abas [data-pe]").forEach(b => b.onclick = () => mostrarSecaoPac(b.dataset.pe));
@@ -3410,6 +3498,157 @@ $("seg-baixar").onclick = async () => {
   } catch(e){ b.textContent = "Não consegui gerar, tente de novo"; }
   setTimeout(() => { b.disabled = false; b.textContent = "⬇️ Baixar backup completo agora"; }, 2500);
 };
+
+/* ===== Visual do paciente: tema, ícones da navegação e aba Performance ===== */
+const ICONES_ABA = {
+  plano: '<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-2 2-2 6 0 8v10"/>',
+  acomp: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+  perf: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  aval: '<circle cx="12" cy="7" r="3.5"/><path d="M5 21c1-4.5 3.5-7 7-7s6 2.5 7 7"/>',
+};
+function prepararVisualPaciente(){
+  if (MODO_PAINEL) return;
+  document.body.classList.add("modo-pac");
+  const lg = document.querySelector("header .logo"); if (lg) lg.src = "/logo-verde.png";
+  for (const [id, svg] of Object.entries(ICONES_ABA)){
+    const b = $("aba-" + id); if (!b || b.querySelector("svg")) continue;
+    b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${svg}</svg><span>${b.textContent.trim() === "Acompanhamento" ? "Consultas" : b.textContent.trim()}</span>`;
+  }
+  $("aba-perf").classList.toggle("oculto", !lerJSON(CHAVE_ACOMP));
+}
+function trocarLogoPremium(escuro){ const lg = document.querySelector("header .logo"); if (lg && document.body.classList.contains("modo-pac")) lg.src = escuro ? "/logo-claro.png" : "/logo-verde.png"; }
+function anelSVG(frac, centro, cor, rotulo){
+  const r = 34, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac || 0));
+  return `<div><svg viewBox="0 0 84 84" role="img" aria-label="${esc(rotulo)}: ${esc(centro)}"><circle cx="42" cy="42" r="${r}" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="8"/>
+    ${f > 0 ? `<circle cx="42" cy="42" r="${r}" fill="none" stroke="${cor}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 42 42)"/>` : ""}
+    <text x="42" y="48" text-anchor="middle" font-family="Bricolage Grotesque, sans-serif" font-size="${String(centro).length > 4 ? 15 : 19}" font-weight="700" fill="#f4efe7">${esc(centro)}</text></svg><small>${esc(rotulo)}</small></div>`;
+}
+function semanasSeguidas(ck){
+  const semanas = new Set((ck || []).map(c => { const d = new Date(c.data + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return hojeISO(d); }));
+  const d = new Date(inicioSemana() + "T12:00:00"); if (!semanas.has(hojeISO(d))) d.setDate(d.getDate() - 7);
+  let n = 0; while (semanas.has(hojeISO(d))){ n++; d.setDate(d.getDate() - 7); }
+  return n;
+}
+async function renderPerformance(){
+  const A = lerJSON(CHAVE_ACOMP), el = $("perf-conteudo");
+  if (!A){ el.innerHTML = `<div class="card"><p>Seu painel aparece aqui depois da primeira consulta.</p></div>`; return; }
+  const premium = temApp(A);
+  const total = A.parceiro ? 0 : (A.encontros || (A.plano === "premium" ? 2 : 1)) + (A.bonus || []).length;
+  const feitos = new Set(Array.isArray(A.realizados) ? A.realizados : []);
+  if (A.retorno && A.retorno > "1900" && diasAte(A.retorno) < 0) feitos.add(A.retorno);
+  const nFeitos = total ? Math.min(feitos.size, total) : feitos.size;
+  const ck = premium ? await carregarCheckins() : [];
+  const seq = semanasSeguidas(ck), ult = ck[ck.length - 1], ades = ult ? ADESAO_PCT(ult.adesao) : null;
+  const avs = (A.avaliacoes || []).slice().sort((x, y) => x.data.localeCompare(y.data));
+  const pesoPts = avs.map(a => ({ data: a.data, v: avValor(a, "peso") })).filter(p => p.v != null);
+  const ultAv = avs[avs.length - 1], antAv = ultAv ? avs.slice(0, -1).reverse().find(a => a.tipo === ultAv.tipo) : null;
+  const num = (rot, v, u, ant, menorMelhor) => {
+    if (v == null) return "";
+    const d = ant != null ? Math.round((v - ant) * 10) / 10 : null;
+    const cls = d == null || d === 0 ? "" : (d < 0) === menorMelhor ? "pf-bom" : "pf-ruim";
+    return `<div class="pf-num"><small>${rot}</small><b>${fmtNum(v)}<span style="font-weight:600;font-size:14px"> ${u}</span></b>${d != null ? `<span class="${cls}">${d > 0 ? "+" : ""}${fmtNum(d)} ${u} desde ${dataBR(antAv ? antAv.data : avs[0].data).slice(0,5)}</span>` : `<span style="color:var(--suave)">${ultAv ? "em " + dataBR(ultAv.data).slice(0,5) : ""}</span>`}</div>`;
+  };
+  let h = `<div class="pf-hero"><h2>Seu painel de performance</h2><div class="pf-aneis">
+    ${anelSVG(total ? nFeitos / total : 1, total ? `${nFeitos}/${total}` : String(nFeitos), "#c9a752", "Encontros")}
+    ${premium ? anelSVG(Math.min(seq, 4) / 4, seq === 1 ? "1 sem" : seq + " sem", "#f4efe7", "Check-ins seguidos") : anelSVG(0, "Premium", "#f4efe7", "Check-ins")}
+    ${premium ? anelSVG((ades || 0) / 100, ades != null ? "≈" + ades + "%" : "–", "#9fd08f", "Seguiu o plano") : anelSVG(0, "Premium", "#9fd08f", "Adesão")}
+  </div></div>`;
+  if (ultAv) h += `<div class="pf-nums">
+    ${num("Peso", avValor(ultAv, "peso"), "kg", antAv ? avValor(antAv, "peso") : null, true)}
+    ${num("Gordura", avValor(ultAv, "pgordura"), "%", antAv ? avValor(antAv, "pgordura") : null, true)}
+    ${num("Massa magra", avValor(ultAv, "mmagra"), "kg", antAv ? avValor(antAv, "mmagra") : null, false)}
+    ${num("Cintura", ((ultAv.circ || []).find(c => /cintura/i.test(c.n)) || {}).v, "cm", antAv ? ((antAv.circ || []).find(c => /cintura/i.test(c.n)) || {}).v : null, true)}
+  </div>`;
+  if (pesoPts.length >= 2){
+    const W = 320, H = 110, vs = pesoPts.map(p => p.v), mn = Math.min(...vs) - 0.5, mx = Math.max(...vs) + 0.5;
+    const pts = pesoPts.map((p, i) => [12 + i * (W - 24) / (pesoPts.length - 1), 10 + (H - 30) * (1 - (p.v - mn) / (mx - mn))]);
+    h += `<div class="card"><h2 style="font-size:19px">Seu peso nas avaliações</h2>
+      <svg viewBox="0 0 ${W} ${H}" class="grafico" role="img" aria-label="Peso de ${fmtNum(vs[0])} para ${fmtNum(vs[vs.length - 1])} kg">
+      <polyline points="${pts.map(p => p.join(",")).join(" ")}" fill="none" stroke="#274a24" stroke-width="2"/>
+      ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i === pts.length - 1 ? 5 : 4}" fill="${i === pts.length - 1 ? "#c9a752" : "#fff"}" stroke="#274a24" stroke-width="${i === pts.length - 1 ? 0 : 2}"/><text x="${p[0]}" y="${H - 4}" text-anchor="${i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"}" font-size="11" fill="#6b7266">${dataBR(pesoPts[i].data).slice(0,5)}</text>`).join("")}
+      </svg></div>`;
+  }
+  if (total){
+    const blocos = Array.from({ length: total }, (_, i) => `<i class="${i < nFeitos ? "ok" : i === nFeitos ? "prox" : ""}"></i>`).join("");
+    h += `<div class="card"><h2 style="font-size:19px">Seu pacote</h2><div class="pf-pacote">${blocos}</div>
+      <p class="aviso" style="margin:10px 0 0">${nFeitos} de ${total} encontros feitos${A.retorno && diasAte(A.retorno) >= 0 ? ` · próximo em ${dataBR(A.retorno).slice(0,5)}${A.calorimetria ? ", com calorimetria" : ""}` : ""}</p></div>`;
+  }
+  if (!premium) h += `<div class="card"><p style="margin:0">No <b>Premium</b> você acompanha aqui sua sequência de check-ins e quanto seguiu o plano, semana a semana.</p></div>`;
+  el.innerHTML = h;
+}
+
+/* ===== Assistente MH (IA) — só Premium ===== */
+const IA_SUGESTOES = ["O que posso trocar no café da manhã?", "Vou comer fora hoje, como faço?", "Me ajuda a montar a lista de compras", "Ideias de marmita com o meu plano"];
+let iaEstado = null;
+async function montarAssistente(){
+  const pid = lerJSON(CHAVE_PID), box = $("ia-card"); if (!pid || !box) return;
+  try { iaEstado = await (await fetch("/api/ia/" + pid, { cache:"no-store" })).json(); } catch(e){ return; }
+  if (!iaEstado || !iaEstado.ativo){ box.innerHTML = ""; return; }
+  if (!iaEstado.consentiu){
+    box.innerHTML = `<div class="pr-card"><h3>✨ Assistente MH</h3>
+      <p class="pr-suave">Tire dúvidas do dia a dia sobre o <b>seu plano</b> a qualquer hora: trocas, como montar as refeições, comer fora, lista de compras.</p>
+      <p class="pr-suave" style="font-size:13px">Antes de começar: o assistente é uma inteligência artificial e usa seu plano, suas metas e seus check-ins para responder. Ele <b>não substitui</b> o Dr. Matheus — não faz diagnóstico, não muda o plano e não mexe em remédios ou suplementos. O Dr. Matheus pode ler as conversas para acompanhar você. Em urgência, procure atendimento (SAMU 192).</p>
+      <button class="pr-cta" id="ia-aceitar" style="width:100%;border:0;margin-top:6px">Entendi e quero usar</button></div>`;
+    $("ia-aceitar").onclick = async () => {
+      $("ia-aceitar").disabled = true;
+      try { await fetch("/api/ia", { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify({ pid, consentir:true }) }); } catch(e){}
+      montarAssistente();
+    };
+    return;
+  }
+  const hist = iaEstado.historico || [];
+  box.innerHTML = `<div class="pr-card"><h3>✨ Assistente MH</h3>
+    <p class="pr-suave" style="margin-top:-4px;font-size:13px">Dúvidas sobre o seu plano, a qualquer hora. Para ajustes no plano, fale com o Dr. Matheus.</p>
+    <div class="ia-msgs" id="ia-msgs">${hist.length ? hist.map(t => `<div class="ia-msg eu">${esc(t.q)}</div><div class="ia-msg ia">${esc(t.r)}</div>`).join("") : `<div class="ia-msg ia">Oi, ${esc(((lerJSON(CHAVE_ACOMP) || {}).nome || "").split(" ")[0])}! Me pergunte sobre o seu plano. 🙂</div>`}</div>
+    ${hist.length ? "" : `<div class="ia-sug">${IA_SUGESTOES.map(q => `<button type="button" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`}
+    <div class="ia-form"><textarea id="ia-texto" class="campo" rows="1" maxlength="600" placeholder="Escreva sua dúvida…"></textarea><button class="pr-cta" id="ia-enviar" style="border:0">Enviar</button></div>
+    <p class="pr-suave" id="ia-status" style="margin:6px 0 0;font-size:12px">${restantesIa(iaEstado.restantes)}</p></div>`;
+  const msgs = $("ia-msgs"); msgs.scrollTop = msgs.scrollHeight;
+  box.querySelectorAll(".ia-sug button").forEach(b => b.onclick = () => { $("ia-texto").value = b.dataset.q; enviarIa(); });
+  $("ia-enviar").onclick = enviarIa;
+}
+function restantesIa(n){ return n == null ? "" : n === 0 ? "Você já usou as perguntas de hoje. Amanhã libera de novo." : `${n} pergunta${n === 1 ? "" : "s"} restante${n === 1 ? "" : "s"} hoje.`; }
+async function enviarIa(){
+  const pid = lerJSON(CHAVE_PID), t = $("ia-texto"), q = t.value.trim(); if (!q) return;
+  const msgs = $("ia-msgs"), bt = $("ia-enviar");
+  document.querySelectorAll(".ia-sug").forEach(x => x.remove());
+  msgs.insertAdjacentHTML("beforeend", `<div class="ia-msg eu">${esc(q)}</div><div class="ia-msg ia" id="ia-pensando">Pensando…</div>`);
+  msgs.scrollTop = msgs.scrollHeight; t.value = ""; bt.disabled = true;
+  let d = {};
+  try { const r = await fetch("/api/ia", { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify({ pid, msg: q }) }); d = await r.json(); }
+  catch(e){ d = { erro: "Sem conexão agora. Tente de novo em instantes." }; }
+  const el = $("ia-pensando"); el.removeAttribute("id"); el.textContent = d.resposta || d.erro || "Não consegui responder agora.";
+  if (d.restantes != null) $("ia-status").textContent = restantesIa(d.restantes);
+  bt.disabled = false; msgs.scrollTop = msgs.scrollHeight;
+}
+
+/* painel: configuração do assistente e conversas do paciente */
+async function carregarIaPainel(){
+  try {
+    const c = await apiAdmin("/api/admin/ia");
+    $("ia-cfg-status").innerHTML = c.temChave
+      ? `Chave conectada (termina em <b>${esc(c.finalChave)}</b>) · ${c.ativo ? "✅ ligado para os pacientes Premium" : "⏸️ desligado"} · ${c.usoMes} pergunta${c.usoMes === 1 ? "" : "s"} este mês`
+      : "Nenhuma chave conectada ainda. O assistente fica escondido para os pacientes até você colar a chave e ligar.";
+    $("ia-ativo").checked = !!c.ativo; $("ia-limite").value = c.limite; $("ia-teto").value = c.tetoMes;
+  } catch(e){ $("ia-cfg-status").textContent = "Não consegui carregar."; }
+}
+$("ia-box").addEventListener("toggle", () => { if ($("ia-box").open) carregarIaPainel(); });
+$("ia-salvar").onclick = async () => {
+  const corpo = { ativo: $("ia-ativo").checked, limite: Number($("ia-limite").value), tetoMes: Number($("ia-teto").value) };
+  if ($("ia-chave").value.trim()) corpo.chave = $("ia-chave").value.trim();
+  try { await apiAdmin("/api/admin/ia", corpo); $("ia-chave").value = ""; await carregarIaPainel(); $("ia-cfg-status").insertAdjacentHTML("afterbegin", "✓ Salvo. "); }
+  catch(e){ $("ia-cfg-status").textContent = "Não salvei: " + e.message; }
+};
+async function carregarConversasIa(pid){
+  const box = $("pn-ia"); box.classList.add("oculto");
+  try {
+    const c = (await apiAdmin("/api/admin/ia-conversas?pid=" + pid)).conversas || [];
+    if (!c.length) return;
+    box.classList.remove("oculto");
+    $("pn-ia-lista").innerHTML = c.slice(-40).reverse().map(t => `<div class="linha-troca" style="display:block"><small class="aviso">${new Date(t.em).toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" })}</small>
+      <div style="margin:4px 0"><b>Paciente:</b> ${esc(t.q)}</div><div style="white-space:pre-wrap;color:var(--suave)"><b>Assistente:</b> ${esc(t.r)}</div></div>`).join("");
+  } catch(e){}
+}
 
 const LOGO = "data:image/jpeg;base64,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";
 const WHATS_TXT_FN = () => whatsTexto();
