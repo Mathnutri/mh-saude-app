@@ -35,6 +35,8 @@ function limparPaciente(b) {
     appPremium: plano !== "premium" && app,
     // parceiro (visibilidade/parceria): tudo do Premium, sem pacote de encontros
     parceiro: plano === "premium" && !!b.parceiro,
+    // Assistente com IA: só pacientes escolhidos (nunca parceiros)
+    ia: app && !(plano === "premium" && b.parceiro) && !!b.ia,
     nome: txt(b.nome, 40).trim(),
     plano,
     retorno: /^\d{4}-\d{2}-\d{2}$/.test(b.retorno || "") ? b.retorno : null,
@@ -198,7 +200,7 @@ function limparProtocolos(lista) {
 const realizadosDe = (pac) => Array.isArray(pac.realizados) ? pac.realizados : pac.criado ? [partesBR(pac.criado).iso] : [];
 const totalEncontros = (pac) => realizadosDe(pac).length + (pac.historico || []).reduce((a, h) => a + (h.realizados || []).length, 0);
 const metaPac = (pac) => ({ nome: pac.nome, plano: pac.plano, retorno: pac.retorno, hora: pac.hora || null, conf: pac.confirmacao ? pac.confirmacao.resposta : null,
-  ap: !!pac.appPremium, pc: !!pac.parceiro, uc: pac.ultimoCheckin || null, nck: pac.totalCheckins || 0, criado: pac.criado || null, temPlano: !!(pac.cardapio && pac.cardapio.linhas), lr: pac.lembretes || null, cal: !!pac.calorimetria,
+  ap: !!pac.appPremium, pc: !!pac.parceiro, ia: !!pac.ia, uc: pac.ultimoCheckin || null, nck: pac.totalCheckins || 0, criado: pac.criado || null, temPlano: !!(pac.cardapio && pac.cardapio.linhas), lr: pac.lembretes || null, cal: !!pac.calorimetria,
   inj: (pac.injetaveis || []).flatMap((x) => (x.aplic || []).filter((a) => !a.feita).map((a) => ({ c: a.consulta || 0, d: a.data || "", a: (x.ativo || "").slice(0, 24) }))).slice(0, 6),
   enc: (Number.isInteger(pac.encontros) ? pac.encontros : pac.plano === "premium" ? 2 : pac.plano === "intermediario" ? 3 : pac.plano === "adefinir" ? 0 : 1) + (pac.bonus || []).length, bn: (pac.bonus || []).length, rz: realizadosDe(pac).length, ur: realizadosDe(pac).slice(-1)[0] || null, nac: (pac.historico || []).length + 1, tot: totalEncontros(pac) });
 
@@ -445,8 +447,9 @@ async function api(req, env, url) {
     if (!ID_RE.test(mIa[1])) return json({ erro: "não encontrado" }, 404);
     const pac = await env.SUBS.get("pac:" + mIa[1], "json");
     const cfg = await lerIaCfg(env);
-    const ativo = !!(temApp(pac) && cfg.ativo && (await env.SUBS.get("iakey")));
-    if (!ativo) return json({ ativo: false });
+    const ligado = !!(cfg.ativo && (await env.SUBS.get("iakey")));
+    if (ligado && temApp(pac) && pac.parceiro) return json({ ativo: false, parceiro: true });
+    if (!(ligado && temApp(pac) && pac.ia)) return json({ ativo: false });
     const log = (await env.SUBS.get("ial:" + mIa[1], "json")) || [];
     const usados = Number(await env.SUBS.get(`iaq:${mIa[1]}:${hoje()}`)) || 0;
     return json({ ativo: true, consentiu: !!pac.iaConsent, restantes: Math.max(0, cfg.limite - usados), limite: cfg.limite,
@@ -456,7 +459,7 @@ async function api(req, env, url) {
     const b = await req.json().catch(() => ({}));
     if (!ID_RE.test(b.pid || "")) return json({ erro: "dados inválidos" }, 400);
     const pac = await env.SUBS.get("pac:" + b.pid, "json");
-    if (!temApp(pac)) return json({ erro: "recurso Premium" }, 403);
+    if (!temApp(pac) || !pac.ia || pac.parceiro) return json({ erro: "O assistente não está liberado para você. Fale com o Dr. Matheus." }, 403);
     const cfg = await lerIaCfg(env), chaveIa = await env.SUBS.get("iakey");
     if (!cfg.ativo || !chaveIa) return json({ erro: "O assistente ainda não está disponível." }, 503);
     if (b.consentir === true && !pac.iaConsent) { pac.iaConsent = Date.now(); await salvarPac(env, pac); if (!b.msg) return json({ ok: true }); }

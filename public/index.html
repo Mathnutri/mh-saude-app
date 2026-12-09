@@ -716,6 +716,7 @@
       <label for="p-plano">Plano contratado</label>
       <select id="p-plano"><option value="start">Start (1 encontro)</option><option value="premium">Premium</option><option value="premium-adefinir">A definir · Premium (mantém as funções Premium)</option><option value="parceiro">🤝 Parceiro (tudo do Premium, sem pacote)</option><option value="adefinir">A definir (decidir na próxima consulta)</option></select>
       <label id="p-app-box" class="app-extra oculto"><input type="checkbox" id="p-app"><span><b>✨ Incluir o App Premium</b><small>Libera as funções Premium do app (check-in semanal, suplementos, selos, comparativo de avaliações e protocolos de prova). O plano continua Start.</small></span></label>
+      <label id="p-ia-box" class="app-extra oculto"><input type="checkbox" id="p-ia"><span><b>🤖 Liberar o Assistente com IA</b><small>Só para quem você escolher. Parceiros não têm (se pedirem, o app manda falar com você no WhatsApp).</small></span></label>
       <div id="p-pacote-box" class="oculto"><label for="p-encontros">Pacote Premium</label>
         <select id="p-encontros"><option value="2">2 encontros</option><option value="6">6 encontros</option><option value="12">12 encontros</option><option value="personalizado">Personalizado…</option></select>
         <div id="p-enc-pers" class="oculto" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="p-enc-num" class="campo" type="number" inputmode="numeric" min="1" max="60" placeholder="Nº" style="width:90px"><span>encontros</span></div>
@@ -863,7 +864,7 @@
 
 <script>
 /* Atualização automática: ao voltar para o app, confere se há versão nova */
-const APP_VERSAO = "20261209163750";
+const APP_VERSAO = "20261209164555";
 const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname);
 (function(){ const m = location.hash.match(/^#p=([a-z0-9]{12})$/); if (m) location.replace("/p/" + m[1]); })();
 const PID_URL = (location.pathname.match(/^\/p\/([a-z0-9]{12})\/?$/) || [])[1] || null;
@@ -2087,7 +2088,7 @@ async function abrirPaciente(id){
   $("p-conf").textContent = ""; $("pn-evolucao").classList.add("oculto"); $("pn-ia").classList.add("oculto");
   planoEnvio = undefined; $("pc-previa").innerHTML = ""; mostrarStatusCardapio(null);
   protocolosEdit = []; protEditIdx = null; $("pt-editor").classList.add("oculto"); $("pt-novo").classList.remove("oculto"); desenharProtocolosPainel();
-  $("p-plano").value = "start"; $("p-app").checked = false; $("p-supl").innerHTML = ""; $("p-encontros").value = "2"; $("p-enc-num").value = ""; $("p-incluso").value = ""; $("p-cal").checked = false; calDatasEdit = []; $("p-calinc").value = "1"; desenharHistorico(null); desenharAvaliacoesPainel(null); $("pa-previa").innerHTML = ""; avaliacaoPendente = null; bonusEdit = []; realizadosEdit = [hojeISO()]; desenharRealizados();   // novo cadastro: a consulta de hoje é o 1º encontro
+  $("p-plano").value = "start"; $("p-app").checked = false; $("p-ia").checked = false; $("p-supl").innerHTML = ""; $("p-encontros").value = "2"; $("p-enc-num").value = ""; $("p-incluso").value = ""; $("p-cal").checked = false; calDatasEdit = []; $("p-calinc").value = "1"; desenharHistorico(null); desenharAvaliacoesPainel(null); $("pa-previa").innerHTML = ""; avaliacaoPendente = null; bonusEdit = []; realizadosEdit = [hojeISO()]; desenharRealizados();   // novo cadastro: a consulta de hoje é o 1º encontro
   carregarFinanceiroForm(null);
   $("pn-titulo").textContent = "Novo paciente";
   desenharResumoPac(null); mostrarSecaoPac("acomp"); $("ver-box").classList.add("oculto");
@@ -2099,7 +2100,7 @@ async function abrirPaciente(id){
       const p = pacienteAtual = await r.json();
       carregarFinanceiroForm(p);
       $("pn-titulo").textContent = p.nome;
-      $("p-nome").value = p.nome; $("p-plano").value = p.parceiro ? "parceiro" : p.plano === "premium" && p.encontros === 0 ? "premium-adefinir" : p.plano === "intermediario" ? "premium" : p.plano; $("p-app").checked = !!p.appPremium; $("p-retorno").value = p.retorno && p.retorno > "1900" ? p.retorno : ""; $("p-semret").checked = !$("p-retorno").value; aplicarSemRetorno($("p-semret").checked, true);
+      $("p-nome").value = p.nome; $("p-plano").value = p.parceiro ? "parceiro" : p.plano === "premium" && p.encontros === 0 ? "premium-adefinir" : p.plano === "intermediario" ? "premium" : p.plano; $("p-app").checked = !!p.appPremium; $("p-ia").checked = !!p.ia; $("p-retorno").value = p.retorno && p.retorno > "1900" ? p.retorno : ""; $("p-semret").checked = !$("p-retorno").value; aplicarSemRetorno($("p-semret").checked, true);
       const padrao = [2,6,12].includes(p.encontros) || !p.encontros;
       $("p-encontros").value = padrao ? String(p.encontros || 2) : "personalizado"; $("p-enc-num").value = padrao ? "" : p.encontros;
       $("p-incluso").value = p.incluso || "";
@@ -2185,6 +2186,7 @@ function dadosDoFormulario(){
     encontros: totalPacoteForm(), parceiro: $("p-plano").value === "parceiro", bonus: bonusEdit, historico: historicoEdit, incluso: $("p-incluso").value.trim(), realizados: realizadosEdit,
     metas: ["p-m1","p-m2","p-m3"].map(id => $(id).value.trim()).filter(Boolean),
     appPremium: !ehPremForm() && appPremForm(),
+    ia: appPremForm() && $("p-plano").value !== "parceiro" && $("p-ia").checked,
     supl: appPremForm() ? [...document.querySelectorAll("#p-supl .linha-supl")].map(l => ({ nome: l.querySelector(".s-nome").value.trim(), dose: l.querySelector(".s-dose").value.trim() })).filter(x => x.nome) : [],
     obs: $("p-obs").value.trim(), protocolos: protocolosEdit,
     ...(planoEnvio !== undefined ? { cardapio: planoEnvio } : {}) };
@@ -2420,6 +2422,7 @@ const ehPremForm = () => planoReal() === "premium";
 const appPremForm = () => ehPremForm() || ($("p-app").checked && ["start","adefinir"].includes($("p-plano").value));
 function atualizarAppBox(){
   $("p-app-box").classList.toggle("oculto", !["start","adefinir"].includes($("p-plano").value));
+  $("p-ia-box").classList.toggle("oculto", !appPremForm() || $("p-plano").value === "parceiro");
   $("p-supl-box").classList.toggle("oculto", !appPremForm()); $("pn-protocolos").classList.toggle("oculto", !appPremForm());
 }
 $("p-app").addEventListener("change", atualizarAppBox);
@@ -3583,6 +3586,11 @@ let iaEstado = null;
 async function montarAssistente(){
   const pid = lerJSON(CHAVE_PID), box = $("ia-card"); if (!pid || !box) return;
   try { iaEstado = await (await fetch("/api/ia/" + pid, { cache:"no-store" })).json(); } catch(e){ return; }
+  if (iaEstado && iaEstado.parceiro){
+    box.innerHTML = `<div class="pr-card"><h3>✨ Assistente MH</h3><p class="pr-suave">Um assistente com inteligência artificial para tirar dúvidas do seu plano a qualquer hora. Quer usar? Fale com o Dr. Matheus.</p>
+      <a class="pr-cta" style="display:block;text-align:center;text-decoration:none" target="_blank" rel="noopener" href="${linkWhats("Oi, Dr. Matheus! Vi o Assistente MH no app e gostaria de ter acesso.")}">Pedir acesso no WhatsApp</a></div>`;
+    return;
+  }
   if (!iaEstado || !iaEstado.ativo){ box.innerHTML = ""; return; }
   if (!iaEstado.consentiu){
     box.innerHTML = `<div class="pr-card"><h3>✨ Assistente MH</h3>
