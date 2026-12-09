@@ -433,6 +433,13 @@
   .bv-instalar{background:var(--bege);border-radius:14px;padding:14px;text-align:left}
   .bv-instalar>p{margin:4px 0 10px;font-size:14px;color:var(--suave)}
   .bv-passos{list-style:none;padding:0;margin:0}
+  .bv-video{position:relative;margin:4px auto 0;width:min(100%,300px);aspect-ratio:9/16;max-height:44vh;border-radius:16px;overflow:hidden;background:#f4efe7;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+  .bv-video video{width:100%;height:100%;object-fit:contain;display:block}
+  .bv-video-acoes{display:flex;gap:8px;justify-content:center;margin-top:8px}
+  .bv-video-acoes button{font-size:14px;padding:6px 10px}
+  .bv-escrito{margin-top:10px;font-size:14px}
+  .bv-escrito summary{cursor:pointer;color:var(--verde);font-weight:600;padding:4px 0}
+  #bv-ok:disabled{opacity:.55}
   .bv-passos li{display:flex;gap:10px;align-items:flex-start;padding:7px 0;font-size:15px}
   .bv-passos li>span{flex:none;width:24px;height:24px;border-radius:50%;background:var(--verde);color:var(--bege);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
   .ic-share{display:inline-block;border:1.5px solid var(--verde);border-radius:4px;padding:0 4px;font-size:12px}
@@ -456,14 +463,14 @@
 <main>
   <div id="banner-supl" class="oculto"></div>
   <div class="abas" role="tablist">
-    <button id="aba-livre" class="ativa" onclick="mostrarAba('livre')">Troca rápida</button>
-    <button id="aba-plano" onclick="mostrarAba('plano')">Meu plano</button>
+    <button id="aba-livre" class="oculto" onclick="mostrarAba('livre')">Troca rápida</button><!-- desativada por enquanto -->
+    <button id="aba-plano" class="ativa" onclick="mostrarAba('plano')">Meu plano</button>
     <button id="aba-acomp" onclick="mostrarAba('acomp')">Acompanhamento</button>
     <button id="aba-aval" class="oculto" onclick="mostrarAba('aval')">Avaliação</button>
   </div>
 
   <!-- ================= MODO LIVRE ================= -->
-  <section id="livre">
+  <section id="livre" class="oculto">
     <div class="card">
       <h2>O que você quer trocar?</h2>
       <label>1. Grupo do alimento</label>
@@ -477,7 +484,7 @@
   </section>
 
   <!-- ================= MODO PLANO ================= -->
-  <section id="plano" class="oculto">
+  <section id="plano">
     <div class="card" id="card-upload">
       <h2>Seu cardápio</h2>
       <p class="aviso">Seu plano alimentar aparece aqui assim que o Dr. Matheus enviar. Ele chega sozinho, sem precisar baixar nada.</p>
@@ -2534,6 +2541,25 @@ function passosInstalacao(){
     <li><span>2</span><div>Escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</div></li>
     <li><span>3</span><div>Confirme. Pronto: abra sempre pelo ícone <b>Nutri MH</b>.</div></li>`;
 }
+// vídeo da instalação: o botão só libera depois de 5 s de vídeo (ou se o vídeo não carregar)
+function ligarVideoInstalacao(){
+  const v = $("bv-video"), ok = $("bv-ok"); if (!v || !ok) return;
+  let liberado = false;
+  const liberar = (txt) => { liberado = true; ok.disabled = false; ok.textContent = txt; };
+  const tic = () => {
+    if (liberado) return;
+    const falta = Math.ceil(5 - (v.currentTime || 0));
+    if (falta <= 0) liberar("Pular vídeo"); else ok.textContent = "Pular em " + falta;
+  };
+  v.addEventListener("timeupdate", tic);
+  v.addEventListener("ended", () => { liberar("Entendi"); $("bv-rever").classList.remove("oculto"); });
+  v.addEventListener("error", () => liberar("Entendi"));
+  // se o celular não deixar tocar sozinho (modo economia), libera ao tocar no vídeo
+  v.addEventListener("click", () => { if (v.paused) v.play().catch(() => {}); });
+  const p = v.play(); if (p && p.catch) p.catch(() => { v.controls = true; });
+  setTimeout(() => { if (!liberado && (v.readyState < 2 || (v.paused && !v.currentTime))) liberar("Entendi"); }, 12000);   // vídeo travado: não prende o paciente
+  $("bv-rever").onclick = () => { v.currentTime = 0; v.play().catch(() => {}); $("bv-rever").classList.add("oculto"); ok.textContent = "Entendi"; };
+}
 function mostrarBoasVindas(forcar){
   const pid = lerJSON(CHAVE_PID);
   if (MODO_PAINEL || !pid) return;
@@ -2547,10 +2573,15 @@ function mostrarBoasVindas(forcar){
     <h2 id="bv-titulo">Olá${nome ? ", " + esc(nome) : ""}! 👋</h2>
     <p>${planoAtual ? "Seu plano alimentar e seu acompanhamento já estão aqui." : "Seu acompanhamento já está aqui. O cardápio aparece assim que o Dr. Matheus enviar."}</p>
     ${INSTALADO ? "" : `<div class="bv-instalar"><b>📲 Deixe o app na tela de início</b><p>Assim você abre com um toque, sem precisar do link de novo.</p>
-      ${eventoInstalar ? `<button class="btn btn-ouro" id="bv-instalar" style="width:100%">Instalar o app agora</button>` : `<ol class="bv-passos">${passosInstalacao()}</ol>`}</div>`}
-    <button class="btn btn-verde" id="bv-ok" style="width:100%;margin-top:12px">${INSTALADO ? "Começar" : "Entendi"}</button>
+      ${eventoInstalar ? `<button class="btn btn-ouro" id="bv-instalar" style="width:100%;margin-bottom:10px">Instalar o app agora</button>` : ""}
+      ${EH_IOS && emWebviewWhatsApp() ? `<p style="margin:0 0 8px;font-size:14px"><b>Antes:</b> se abriu dentro do WhatsApp, toque em <b>⋯</b> ou na bússola e escolha <b>Abrir no Safari</b>.</p>` : ""}
+      <div class="bv-video"><video id="bv-video" src="${EH_IOS ? "/tutorial-ios.mp4" : "/tutorial-android.mp4"}" playsinline muted autoplay preload="auto" aria-label="Vídeo: como colocar o app na tela de início"></video></div>
+      <div class="bv-video-acoes"><button class="btn btn-leve oculto" id="bv-rever" type="button">↺ Ver de novo</button></div>
+      <details class="bv-escrito"><summary>Ver os passos por escrito</summary><ol class="bv-passos">${passosInstalacao()}</ol></details></div>`}
+    <button class="btn btn-verde" id="bv-ok" style="width:100%;margin-top:12px" ${INSTALADO ? "" : "disabled"}>${INSTALADO ? "Começar" : "Pular em 5"}</button>
   </div>`;
   el.className = "mostrar";
+  ligarVideoInstalacao();
   $("bv-ok").onclick = () => { el.className = ""; gravarJSON(chave, Date.now()); atualizarBotaoInstalar(); mostrarAvisoNovo(); };
   if ($("bv-instalar")) $("bv-instalar").onclick = async () => {
     try { eventoInstalar.prompt(); await eventoInstalar.userChoice; } catch(e){}
