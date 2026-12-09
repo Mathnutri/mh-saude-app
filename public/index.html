@@ -628,7 +628,8 @@
           <input id="ia-chave" class="campo" type="password" autocomplete="off" placeholder="sk-ant-… (deixe vazio para manter a atual)">
           <div style="display:flex;gap:8px"><div style="flex:1"><label for="ia-limite">Perguntas por paciente/dia</label><input id="ia-limite" class="campo" type="number" min="1" max="50"></div>
             <div style="flex:1"><label for="ia-teto">Teto no mês (todos)</label><input id="ia-teto" class="campo" type="number" min="50" max="20000"></div></div>
-          <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ia-ativo"> Ligar o assistente para os pacientes Premium</label>
+          <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ia-ativo"> Ligar o assistente</label>
+          <p class="aviso" style="margin:4px 0 0">Só aparece para os pacientes que você marcar na ficha (“🤖 Liberar o Assistente com IA”). Os demais não veem nada.</p>
           <button class="btn btn-verde" id="ia-salvar" type="button" style="width:100%;margin-top:10px">Salvar</button>
         </details>
         <button class="btn btn-leve" id="adm-push" type="button" style="width:100%;margin-top:6px;font-size:14px">🔔 Receber no meu celular o aviso da véspera (injetáveis e calorimetrias)</button>
@@ -864,7 +865,7 @@
 
 <script>
 /* Atualização automática: ao voltar para o app, confere se há versão nova */
-const APP_VERSAO = "20261209164555";
+const APP_VERSAO = "20261209170843";
 const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname);
 (function(){ const m = location.hash.match(/^#p=([a-z0-9]{12})$/); if (m) location.replace("/p/" + m[1]); })();
 const PID_URL = (location.pathname.match(/^\/p\/([a-z0-9]{12})\/?$/) || [])[1] || null;
@@ -3635,7 +3636,7 @@ async function carregarIaPainel(){
   try {
     const c = await apiAdmin("/api/admin/ia");
     $("ia-cfg-status").innerHTML = c.temChave
-      ? `Chave conectada (termina em <b>${esc(c.finalChave)}</b>) · ${c.ativo ? "✅ ligado para os pacientes Premium" : "⏸️ desligado"} · ${c.usoMes} pergunta${c.usoMes === 1 ? "" : "s"} este mês`
+      ? `Chave conectada (termina em <b>${esc(c.finalChave)}</b>) · ${c.ativo ? "✅ ligado para os pacientes liberados" : "⏸️ desligado"} · ${c.usoMes} pergunta${c.usoMes === 1 ? "" : "s"} este mês`
       : "Nenhuma chave conectada ainda. O assistente fica escondido para os pacientes até você colar a chave e ligar.";
     $("ia-ativo").checked = !!c.ativo; $("ia-limite").value = c.limite; $("ia-teto").value = c.tetoMes;
   } catch(e){ $("ia-cfg-status").textContent = "Não consegui carregar."; }
