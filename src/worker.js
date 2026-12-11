@@ -57,6 +57,8 @@ function limparPaciente(b) {
     avulsos: limparAvulsos(b.avulsos),
     // calorimetria: a próxima consulta terá o exame? quantas o pacote inclui e quais já foram feitas
     calorimetria: !!b.calorimetria,
+    // bioimpedâncias extras (bônus ou avulsas): visitas só para o exame, feitas pela secretária
+    bios: limparBios(b.bios),
     calInc: Number.isInteger(Number(b.calInc)) && Number(b.calInc) >= 0 && Number(b.calInc) <= 20 ? Number(b.calInc) : 0,
     calDatas: [...new Set((Array.isArray(b.calDatas) ? b.calDatas : []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "")))].sort().slice(-20),
     // consultas de cortesia por indicação, somadas ao acompanhamento atual
@@ -134,6 +136,15 @@ function taxaDe(pg, taxas) {
 const lerCatalogo = async (env) => (await env.SUBS.get("catalogo", "json")) || CATALOGO_PADRAO;
 // compras à parte do pacote (calorimetria, bioimpedância, exames…); "manipulado" fica só por compatibilidade
 const TIPOS_AVULSO = ["calorimetria", "bioimpedancia", "manipulado", "exame", "outro"];
+function limparBios(lista) {
+  return (Array.isArray(lista) ? lista : []).slice(0, 12).map((x) => ({
+    id: /^[a-z0-9]{4,12}$/.test((x && x.id) || "") ? x.id : Math.random().toString(36).slice(2, 10),
+    tipo: x && x.tipo === "avulsa" ? "avulsa" : "bonus",
+    data: /^\d{4}-\d{2}-\d{2}$/.test((x && x.data) || "") && x.data > "1900" ? x.data : "",
+    hora: /^\d{2}:\d{2}$/.test((x && x.hora) || "") ? x.hora : "",
+    com: !!(x && x.com),
+  }));
+}
 function limparAvulsos(lista) {
   return (Array.isArray(lista) ? lista : []).slice(0, 60).map((x) => ({
     id: /^[a-z0-9]{12}$/.test(x && x.id || "") ? x.id : novoId(),
@@ -201,6 +212,7 @@ const realizadosDe = (pac) => Array.isArray(pac.realizados) ? pac.realizados : p
 const totalEncontros = (pac) => realizadosDe(pac).length + (pac.historico || []).reduce((a, h) => a + (h.realizados || []).length, 0);
 const metaPac = (pac) => ({ nome: pac.nome, plano: pac.plano, retorno: pac.retorno, hora: pac.hora || null, conf: pac.confirmacao ? pac.confirmacao.resposta : null,
   ap: !!pac.appPremium, pc: !!pac.parceiro, ia: !!pac.ia, uc: pac.ultimoCheckin || null, nck: pac.totalCheckins || 0, criado: pac.criado || null, temPlano: !!(pac.cardapio && pac.cardapio.linhas), lr: pac.lembretes || null, cal: !!pac.calorimetria,
+  bio: (pac.bios || []).filter((x) => !x.com).slice(0, 4).map((x) => ({ i: x.id, d: x.data, h: x.hora, t: x.tipo === "avulsa" ? "a" : "b" })),
   inj: (pac.injetaveis || []).flatMap((x) => (x.aplic || []).filter((a) => !a.feita).map((a) => ({ c: a.consulta || 0, d: a.data || "", a: (x.ativo || "").slice(0, 24) }))).slice(0, 6),
   enc: (Number.isInteger(pac.encontros) ? pac.encontros : pac.plano === "premium" ? 2 : pac.plano === "intermediario" ? 3 : pac.plano === "adefinir" ? 0 : 1) + (pac.bonus || []).length, bn: (pac.bonus || []).length, rz: realizadosDe(pac).length, ur: realizadosDe(pac).slice(-1)[0] || null, nac: (pac.historico || []).length + 1, tot: totalEncontros(pac) });
 
@@ -530,7 +542,7 @@ async function api(req, env, url) {
     if (url.searchParams.get("formato") === "drive") return json({ pasta: partesBR(Date.now()).iso, arquivos: arquivosDrive(bk) });
     return new Response(JSON.stringify(bk), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
-  if (req.method !== "POST" && !((p === "/api/admin/pacientes" || p === "/api/admin/avisos" || p === "/api/admin/financeiro" || p === "/api/admin/catalogo" || p === "/api/admin/taxas" || p === "/api/admin/ia" || p === "/api/admin/ia-conversas") && req.method === "GET")) return json({ erro: "método não permitido" }, 405);
+  if (req.method !== "POST" && !((p === "/api/admin/pacientes" || p === "/api/admin/avisos" || p === "/api/admin/financeiro" || p === "/api/admin/catalogo" || p === "/api/admin/taxas" || p === "/api/admin/ia" || p === "/api/admin/ia-conversas" || p === "/api/admin/bios") && req.method === "GET")) return json({ erro: "método não permitido" }, 405);
 
   // ----- painel -----
   if (p === "/api/admin/login") {
@@ -635,6 +647,21 @@ async function api(req, env, url) {
       pac.atualizado = Date.now();
       await salvarPac(env, pac);
       return json({ ok: true, paciente: pac });
+    }
+    if (p === "/api/admin/bios") {
+      if (req.method === "POST") {   // marcar resultado como comentado
+        if (!ID_RE.test(b.pid || "")) return json({ erro: "dados inválidos" }, 400);
+        const pac = await env.SUBS.get("pac:" + b.pid, "json"); if (!pac) return json({ erro: "não encontrado" }, 404);
+        const v = (pac.bios || []).find((x) => x.id === b.id); if (!v) return json({ erro: "não encontrado" }, 404);
+        v.com = true; await salvarPac(env, pac);
+      }
+      const hojeIso = hoje(), limite = partesBR(Date.now() + 30 * DIA).iso, agendadas = [], comentar = [], semData = [];
+      for (const { id, m } of await listarPacs(env)) for (const x of m.bio || []) {
+        const it = { pid: id, nome: m.nome, id: x.i, data: x.d, hora: x.h, tipo: x.t === "a" ? "avulsa" : "bonus" };
+        if (!x.d) semData.push(it); else if (x.d < hojeIso) comentar.push(it); else if (x.d <= limite) agendadas.push(it);
+      }
+      const ord = (a, c) => (a.data + a.hora).localeCompare(c.data + c.hora);
+      return json({ agendadas: agendadas.sort(ord), comentar: comentar.sort(ord), semData: semData.sort((a, c) => (a.nome || "").localeCompare(c.nome || "", "pt-BR")) });
     }
     if (p === "/api/admin/ia") {
       if (req.method === "POST") {
@@ -1001,24 +1028,52 @@ export async function lembrarCheckin(env, agora = Date.now()) {
 }
 // véspera (18:00): resumo para o Dr. Matheus dos injetáveis e calorimetrias de amanhã
 export async function lembrarVespera(env, agora = Date.now(), semEnviar = false) {
-  const amanha = partesBR(agora + DIA).iso, itens = [], cals = [];
+  const amanha = partesBR(agora + DIA).iso, itens = [], cals = [], bios = [];
   for (const { id, m } of await listarPacs(env)) {
     const pend = m.inj || [];
     const temCons = m.retorno === amanha && m.conf !== "remarcar";
     if (temCons && m.cal) cals.push((m.nome || "").split(" ")[0]);
+    for (const x of m.bio || []) if (x.d === amanha) bios.push(`${(m.nome || "").split(" ")[0]}${x.h ? " " + x.h.replace(":00", "h") : ""}`);
     const doDia = pend.filter((a) => a.d === amanha || (temCons && a.c && a.c === (m.rz || 0) + 1));
     if (doDia.length) itens.push(`${(m.nome || "").split(" ")[0]} (${[...new Set(doDia.map((a) => a.a))].join(", ")})`);
   }
-  if (!itens.length && !cals.length) return { enviados: 0, itens, cals };
-  const corpo = JSON.stringify({ tipo: "vespera", title: itens.length ? `💉 Amanhã: ${itens.length} paciente${itens.length > 1 ? "s" : ""} com injetáveis` : "🔬 Amanhã tem calorimetria",
-    body: [itens.length ? itens.join(" · ") : "", cals.length ? `🔬 Calorimetria: ${cals.join(", ")}` : ""].filter(Boolean).join("\n") });
-  if (semEnviar) return { enviados: 0, itens, cals, corpo };
+  if (!itens.length && !cals.length && !bios.length) return { enviados: 0, itens, cals, bios };
+  const corpo = JSON.stringify({ tipo: "vespera", title: itens.length ? `💉 Amanhã: ${itens.length} paciente${itens.length > 1 ? "s" : ""} com injetáveis` : cals.length ? "🔬 Amanhã tem calorimetria" : `🧍 Amanhã: ${bios.length} bioimpedância${bios.length > 1 ? "s" : ""}`,
+    body: [itens.length ? itens.join(" · ") : "", cals.length ? `🔬 Calorimetria: ${cals.join(", ")}` : "", bios.length ? `🧍 Bioimpedância: ${bios.join(", ")}` : ""].filter(Boolean).join("\n") });
+  if (semEnviar) return { enviados: 0, itens, cals, bios, corpo };
   let enviados = 0;
   for (const { name } of (await env.SUBS.list({ prefix: "adm:" })).keys) {
     const reg = await env.SUBS.get(name, "json"); if (!reg) continue;
     try { const r = await sendPush(reg.sub, corpo, env); if (r.status === 404 || r.status === 410) await env.SUBS.delete(name); else if (r.ok) enviados++; } catch (e) {}
   }
-  return { enviados, itens, cals };
+  return { enviados, itens, cals, bios };
+}
+// véspera da bioimpedância extra, no horário do exame (sem horário: 09:00)
+export async function lembrarBios(env, agora = Date.now()) {
+  const devidos = [];
+  for (const { id, m } of await listarPacs(env)) for (const x of m.bio || []) {
+    if (!x.d) continue;
+    const t = instanteBR(x.d, x.h || "09:00") - DIA, chave = x.i + " " + x.d + " " + (x.h || "");
+    if (agora < t || agora - t > 3 * HORA) continue;
+    if (m.lr && (m.lr.bio || []).includes(chave)) continue;
+    devidos.push({ id, x, chave });
+  }
+  if (!devidos.length) return 0;
+  const msgs = new Map(), pacs = new Map();
+  for (const { id, x, chave } of devidos) {
+    const pac = pacs.get(id) || (await env.SUBS.get("pac:" + id, "json")); if (!pac) continue;
+    pacs.set(id, pac);
+    pac.lembretes = pac.lembretes || {};
+    const ja = pac.lembretes.bio || [];
+    if (ja.includes(chave)) continue;
+    pac.lembretes.bio = [...ja, chave].slice(-12);
+    const primeiro = (pac.nome || "").split(" ")[0];
+    msgs.set(id, { tipo: "retorno", pid: id, title: "🧍 Amanhã: sua bioimpedância",
+      body: `${primeiro ? primeiro + ", amanhã" : "Amanhã"}${x.h ? " às " + x.h : ""} tem bioimpedância. Jejum de 4 h, bexiga vazia, sem treino 12 h antes, sem cafeína 4 h e sem álcool 24 h antes. Toque para ver o preparo.` });
+  }
+  const enviados = msgs.size ? await enviarPorPid(env, msgs) : 0;
+  for (const pac of pacs.values()) await salvarPac(env, pac);
+  return enviados;
 }
 // avisos programados no painel
 export async function enviarAvisosAgendados(env, agora = Date.now()) {
@@ -1124,6 +1179,7 @@ export default {
     ctx.waitUntil((async () => {
       await tentar("avisos agendados", () => enviarAvisosAgendados(env, agora));
       await tentar("retornos", () => lembrarRetornos(env, agora));
+      await tentar("bioimpedâncias", () => lembrarBios(env, agora));
       if (inicioHora && (h === 15 || h === 23)) await tentar("suplementos", () => lembrar(env)); // 12:00 e 20:00 Brasília
       if (inicioHora && h === 15) await tentar("selos", () => avisarSelosTempo(env));
       if (inicioHora && h === 21) await tentar("véspera", () => lembrarVespera(env, agora)); // 18:00 Brasília
