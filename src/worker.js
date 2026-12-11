@@ -282,6 +282,310 @@ Orientações do Dr.: ${pac.obs || "—"}
 PLANO ALIMENTAR ATUAL:
 ${linhas || "(o plano ainda não foi enviado ao app — diga que o plano aparece depois da consulta)"}`;
 }
+
+/* ===================== AGENDA =====================
+   agenda   lista de eventos (uma chave só): consultas, encontros, bioimpedâncias, compromissos pessoais
+   agcfg    horários de atendimento e durações
+   A agenda e a ficha andam juntas: agendar um encontro atualiza o retorno do paciente (lembretes, confirmação,
+   calorimetria) e mudar o retorno na ficha move o agendamento. Bioimpedâncias extras idem. */
+const AG_TIPOS = { primeira: 90, encontro: 60, bio: 15, pessoal: 60, outro: 60 };
+const AG_STATUS = ["agendado", "confirmado", "realizado", "faltou", "cancelado"];
+const AG_CFG_PADRAO = { dias: { 1: ["08:00", "19:00"], 2: ["08:00", "19:00"], 3: ["08:00", "19:00"], 4: ["08:00", "19:00"], 5: ["08:00", "19:00"] },
+  dur: { primeira: 90, encontro: 60, bio: 15 }, local: "Instituto Mangata" };
+async function lerAgenda(env) { return (await env.SUBS.get("agenda", "json")) || []; }
+async function gravarAgenda(env, lista) {
+  const limite = partesBR(Date.now() - 400 * DIA).iso;   // guarda ~13 meses de histórico
+  lista = lista.filter((e) => e.data >= limite).sort((a, c) => (a.data + a.hora).localeCompare(c.data + c.hora));
+  await env.SUBS.put("agenda", JSON.stringify(lista));
+  return lista;
+}
+async function lerAgCfg(env) { const c = (await env.SUBS.get("agcfg", "json")) || {}; return { ...AG_CFG_PADRAO, ...c, dur: { ...AG_CFG_PADRAO.dur, ...(c.dur || {}) } }; }
+const RX_DATA = /^\d{4}-\d{2}-\d{2}$/, RX_HORA = /^\d{2}:\d{2}$/;
+function limparEvento(e, cfg) {
+  const tipo = AG_TIPOS[e && e.tipo] ? e.tipo : "encontro";
+  if (!RX_DATA.test((e && e.data) || "") || !RX_HORA.test((e && e.hora) || "")) return null;
+  const dur = Number(e.dur);
+  return {
+    id: /^[a-z0-9]{12}$/.test(e.id || "") ? e.id : novoId(),
+    data: e.data, hora: e.hora,
+    dur: Number.isInteger(dur) && dur >= 5 && dur <= 600 ? dur : (cfg.dur[tipo] || AG_TIPOS[tipo]),
+    tipo, modo: e.modo === "online" ? "online" : "presencial",
+    pid: ID_RE.test(e.pid || "") ? e.pid : null,
+    nome: txt(e.nome, 60).trim(), titulo: txt(e.titulo, 80).trim(), obs: txt(e.obs, 400).trim(),
+    status: AG_STATUS.includes(e.status) ? e.status : "agendado",
+    cal: tipo !== "bio" && tipo !== "pessoal" && !!e.cal,
+    bioId: tipo === "bio" && /^[a-z0-9]{4,12}$/.test(e.bioId || "") ? e.bioId : (tipo === "bio" ? Math.random().toString(36).slice(2, 10) : undefined),
+    bioTipo: tipo === "bio" ? (e.bioTipo === "avulsa" ? "avulsa" : "bonus") : undefined,
+    origem: ["app", "google", "dietbox"].includes(e.origem) ? e.origem : "app",
+    gid: typeof e.gid === "string" ? e.gid.slice(0, 200) : undefined,
+    atualizado: Date.now(),
+  };
+}
+const ativo = (e) => e.status !== "cancelado" && e.status !== "faltou";
+const ehConsulta = (e) => e.tipo === "primeira" || e.tipo === "encontro";
+// muda o retorno na ficha com as mesmas regras do painel (confirmação antiga deixa de valer; retorno que já passou conta como realizado)
+function definirRetorno(pac, data, hora, cal) {
+  if ((pac.retorno || null) === (data || null) && (pac.hora || null) === (hora || null)) { if (data) pac.calorimetria = !!cal; return false; }
+  const hojeIso = partesBR(Date.now()).iso;
+  const pediuRemarcar = pac.confirmacao && pac.confirmacao.retorno === pac.retorno && pac.confirmacao.resposta === "remarcar";
+  if (pac.retorno && pac.retorno > "1900" && pac.retorno !== data && pac.retorno < hojeIso && !pediuRemarcar) {
+    pac.realizados = [...new Set([...(pac.realizados || []), pac.retorno])].sort().slice(-30);
+    if (pac.calorimetria) pac.calDatas = [...new Set([...(pac.calDatas || []), pac.retorno])].sort().slice(-20);
+  }
+  pac.retorno = data || null; pac.hora = data ? hora || null : null; pac.calorimetria = !!(data && cal);
+  delete pac.confirmacao; delete pac.lembreteRetorno;
+  return true;
+}
+// depois de mexer na agenda: o próximo encontro do paciente vira o retorno da ficha; bioimpedâncias vão para a ficha
+async function agendaParaFicha(env, lista, pid, alterado) {
+  if (!pid) return;
+  const pac = await env.SUBS.get("pac:" + pid, "json"); if (!pac) return;
+  const hojeIso = partesBR(Date.now()).iso;
+  let mudou = false;
+  const prox = lista.filter((e) => e.pid === pid && ehConsulta(e) && ativo(e) && e.status !== "realizado" && e.data >= hojeIso)[0];
+  if (prox) mudou = definirRetorno(pac, prox.data, prox.hora, prox.cal) || mudou;
+  else if (alterado && ehConsulta(alterado) && pac.retorno === alterado.data && (alterado.status === "cancelado" || alterado._movido)) mudou = definirRetorno(pac, null, null, false) || mudou;
+  // encontros marcados como realizados
+  for (const e of lista) if (e.pid === pid && ehConsulta(e) && e.status === "realizado" && !(pac.realizados || []).includes(e.data)) {
+    pac.realizados = [...new Set([...(pac.realizados || []), e.data])].sort().slice(-30); mudou = true;
+    if (e.cal && !(pac.calDatas || []).includes(e.data)) pac.calDatas = [...new Set([...(pac.calDatas || []), e.data])].sort().slice(-20);
+  }
+  // bioimpedâncias extras
+  const bios = (pac.bios || []).map((x) => ({ ...x }));
+  for (const e of lista) if (e.pid === pid && e.tipo === "bio" && e.bioId) {
+    let v = bios.find((x) => x.id === e.bioId);
+    const data = ativo(e) ? e.data : "", hora = ativo(e) ? e.hora : "";
+    if (!v) { if (!data) continue; v = { id: e.bioId, tipo: e.bioTipo || "bonus", data: "", hora: "", com: false }; bios.push(v); }
+    if (v.data !== data || v.hora !== hora) { v.data = data; v.hora = hora; mudou = true; }
+  }
+  if (mudou) { pac.bios = bios.slice(0, 12); pac.atualizado = Date.now(); await salvarPac(env, pac); }
+}
+// depois de salvar a ficha: o retorno e as bioimpedâncias aparecem (ou mudam) na agenda
+async function fichaParaAgenda(env, pac, atual) {
+  let lista = await lerAgenda(env), mudou = false;
+  const cfg = await lerAgCfg(env), hojeIso = partesBR(Date.now()).iso;
+  for (const e of lista) if (e.pid === pac.id && e.nome !== pac.nome) { e.nome = pac.nome; mudou = true; }
+  const mudouRet = (atual.retorno || null) !== (pac.retorno || null) || (atual.hora || null) !== (pac.hora || null) || !!atual.calorimetria !== !!pac.calorimetria;
+  if (mudouRet) {
+    const ev = lista.find((e) => e.pid === pac.id && ehConsulta(e) && ativo(e) && e.status !== "realizado" && (e.data === atual.retorno || e.data >= hojeIso));
+    if (pac.retorno && pac.retorno >= hojeIso) {
+      if (ev) { ev.data = pac.retorno; ev.hora = pac.hora || ev.hora; ev.cal = !!pac.calorimetria; ev.status = "agendado"; ev.atualizado = Date.now(); ev._sync = 1; }
+      else {
+        const primeira = !(pac.realizados || []).length && !(pac.historico || []).length;
+        const n = limparEvento({ data: pac.retorno, hora: pac.hora || "08:00", tipo: primeira ? "primeira" : "encontro", pid: pac.id, nome: pac.nome, cal: pac.calorimetria }, cfg);
+        n._sync = 1; lista.push(n);
+      }
+      mudou = true;
+    } else if (!pac.retorno && ev && ev.data === atual.retorno) { ev.status = "cancelado"; ev.atualizado = Date.now(); ev._sync = 1; mudou = true; }
+  }
+  // bioimpedâncias extras com data → agenda
+  for (const v of pac.bios || []) {
+    const ev = lista.find((e) => e.tipo === "bio" && e.bioId === v.id && e.pid === pac.id);
+    if (v.data) {
+      const hora = v.hora || "09:00";
+      if (!ev) { const n = limparEvento({ data: v.data, hora, tipo: "bio", pid: pac.id, nome: pac.nome, bioId: v.id, bioTipo: v.tipo }, cfg); n._sync = 1; lista.push(n); mudou = true; }
+      else if (ev.data !== v.data || ev.hora !== hora || !ativo(ev)) { ev.data = v.data; ev.hora = hora; ev.status = "agendado"; ev.atualizado = Date.now(); ev._sync = 1; mudou = true; }
+    } else if (ev && ativo(ev) && ev.data >= hojeIso) { ev.status = "cancelado"; ev.atualizado = Date.now(); ev._sync = 1; mudou = true; }
+  }
+  for (const e of lista) if (e.tipo === "bio" && e.pid === pac.id && e.bioId && ativo(e) && e.data >= hojeIso && !(pac.bios || []).some((v) => v.id === e.bioId)) { e.status = "cancelado"; e._sync = 1; mudou = true; }
+  if (mudou) {
+    const alterados = lista.filter((e) => e._sync); lista.forEach((e) => delete e._sync);
+    lista = await gravarAgenda(env, lista);
+    for (const e of alterados) await googleEnviar(env, e, lista).catch((x) => console.log("google", x && x.message));
+  }
+}
+function conflitos(lista, ev) {
+  const ini = (e) => Date.parse(e.data + "T" + e.hora + ":00Z"), fim = (e) => ini(e) + e.dur * 60000;
+  return lista.filter((e) => e.id !== ev.id && ativo(e) && e.data === ev.data && ini(e) < fim(ev) && ini(ev) < fim(e)).map((e) => `${e.hora} ${e.nome || e.titulo || "compromisso"}`);
+}
+async function rotaAgenda(env, p, req, b, url) {
+  if (p === "/api/admin/agenda" && req.method === "GET") {
+    const de = RX_DATA.test(url.searchParams.get("de") || "") ? url.searchParams.get("de") : partesBR(Date.now() - 7 * DIA).iso;
+    const ate = RX_DATA.test(url.searchParams.get("ate") || "") ? url.searchParams.get("ate") : partesBR(Date.now() + 60 * DIA).iso;
+    const lista = await lerAgenda(env);
+    return json({ eventos: lista.filter((e) => e.data >= de && e.data <= ate), cfg: await lerAgCfg(env), google: await googleEstado(env) });
+  }
+  if (p !== "/api/admin/agenda") return null;
+  const cfg = await lerAgCfg(env);
+  if (b.acao === "cfg") {
+    const dias = {};
+    for (let d = 0; d <= 6; d++) { const x = b.cfg && b.cfg.dias && b.cfg.dias[d]; if (Array.isArray(x) && RX_HORA.test(x[0] || "") && RX_HORA.test(x[1] || "") && x[0] < x[1]) dias[d] = [x[0], x[1]]; }
+    const dur = {}; for (const k of ["primeira", "encontro", "bio"]) { const v = Number(b.cfg && b.cfg.dur && b.cfg.dur[k]); dur[k] = Number.isInteger(v) && v >= 5 && v <= 300 ? v : cfg.dur[k]; }
+    const novo = { dias, dur, local: txt(b.cfg && b.cfg.local, 80).trim() || cfg.local };
+    await env.SUBS.put("agcfg", JSON.stringify(novo));
+    return json({ ok: true, cfg: novo });
+  }
+  let lista = await lerAgenda(env);
+  if (b.acao === "salvar") {
+    const ev = limparEvento(b.ev, cfg); if (!ev) return json({ erro: "data e horário são obrigatórios" }, 400);
+    if (ev.pid && !ev.nome) { const pc = await env.SUBS.get("pac:" + ev.pid, "json"); if (pc) ev.nome = pc.nome; }
+    if (!ev.pid && !ev.nome && !ev.titulo) return json({ erro: "escolha o paciente ou escreva um título" }, 400);
+    const antigo = lista.find((e) => e.id === ev.id);
+    if (antigo) { if (antigo.gid) ev.gid = antigo.gid; if (antigo.origem === "google") ev.origem = "google"; if (antigo.data !== ev.data || antigo.hora !== ev.hora) ev._movido = true; }
+    lista = lista.filter((e) => e.id !== ev.id); lista.push(ev);
+    const aviso = conflitos(lista, ev);
+    const movido = ev._movido; delete ev._movido;
+    lista = await gravarAgenda(env, lista);
+    if (antigo && antigo.pid && antigo.pid !== ev.pid) await agendaParaFicha(env, lista, antigo.pid, { ...antigo, status: "cancelado" });
+    await agendaParaFicha(env, lista, ev.pid, { ...ev, _movido: movido });
+    let gErro = null; try { await googleEnviar(env, ev, lista); } catch (x) { gErro = x && x.message; }
+    return json({ ok: true, evento: ev, conflitos: aviso, gErro });
+  }
+  if (b.acao === "excluir") {
+    const ev = lista.find((e) => e.id === b.id); if (!ev) return json({ erro: "não encontrado" }, 404);
+    lista = await gravarAgenda(env, lista.filter((e) => e.id !== b.id));
+    await agendaParaFicha(env, lista, ev.pid, { ...ev, status: "cancelado" });
+    try { await googleApagar(env, ev); } catch (x) {}
+    return json({ ok: true });
+  }
+  if (b.acao === "importar") {   // agendamentos trazidos do Dietbox (painel manda já ligados aos pacientes)
+    let novos = 0;
+    for (const x of (Array.isArray(b.eventos) ? b.eventos : []).slice(0, 500)) {
+      const ev = limparEvento({ ...x, origem: "dietbox" }, cfg); if (!ev) continue;
+      if (lista.some((e) => e.data === ev.data && e.hora === ev.hora && ((ev.pid && e.pid === ev.pid) || e.nome === ev.nome))) continue;
+      lista.push(ev); novos++;
+    }
+    lista = await gravarAgenda(env, lista);
+    const pids = [...new Set(lista.filter((e) => e.origem === "dietbox" && e.pid).map((e) => e.pid))];
+    for (const pid of pids) await agendaParaFicha(env, lista, pid, null);
+    return json({ ok: true, novos });
+  }
+  return json({ erro: "ação inválida" }, 400);
+}
+/* ----- Google Agenda (math.nutri97@gmail.com) -----
+   gcal:token  {refresh, access, exp}  (fica fora do backup)
+   O que é marcado no app vai para o Google na hora; o que é marcado direto no Google aparece no app como compromisso
+   (puxado a cada 15 min). Eventos criados pelo app levam extendedProperties.private.mhId. */
+const G_ESCOPO = "https://www.googleapis.com/auth/calendar.events";
+const G_VOLTA = "https://app.nutrimatheushenrique.com.br/api/google/callback";
+const G_API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+async function googleEstado(env) {
+  const t = await env.SUBS.get("gcal:token", "json");
+  return { configurado: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), conectado: !!(t && t.refresh), ultima: (await env.SUBS.get("gcal:ultima")) || null };
+}
+async function googleAcesso(env) {
+  const t = await env.SUBS.get("gcal:token", "json");
+  if (!t || !t.refresh || !env.GOOGLE_CLIENT_ID) return null;
+  if (t.access && t.exp > Date.now() + 60000) return t.access;
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: t.refresh, grant_type: "refresh_token" }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.access_token) { console.log("google token", r.status, JSON.stringify(d).slice(0, 200)); if (d.error === "invalid_grant") await env.SUBS.delete("gcal:token"); return null; }
+  t.access = d.access_token; t.exp = Date.now() + (d.expires_in || 3600) * 1000;
+  await env.SUBS.put("gcal:token", JSON.stringify(t));
+  return t.access;
+}
+const G_TITULO = { primeira: "Primeira consulta", encontro: "Encontro", bio: "Bioimpedância (Val)", outro: "", pessoal: "" };
+function googleCorpo(ev, cfg) {
+  const fim = new Date(Date.parse(ev.data + "T" + ev.hora + ":00Z") + ev.dur * 60000).toISOString().slice(0, 16);
+  const tit = ev.pid || ev.nome ? `${ev.tipo === "bio" ? "🧍" : "🍎"} ${G_TITULO[ev.tipo] || "Consulta"} — ${ev.nome}${ev.modo === "online" && ev.tipo !== "bio" ? " (online)" : ""}${ev.cal ? " 🔬" : ""}` : (ev.titulo || "Compromisso");
+  const corpo = {
+    summary: tit,
+    start: { dateTime: ev.data + "T" + ev.hora + ":00", timeZone: "America/Sao_Paulo" },
+    end: { dateTime: fim + ":00", timeZone: "America/Sao_Paulo" },
+    description: [ev.obs, ev.cal ? "Com calorimetria." : "", ev.status === "confirmado" ? "✅ Paciente confirmou." : "", ev.origem !== "google" ? "Agendado pelo app MH Saúde & Performance." : ""].filter(Boolean).join("\n"),
+    extendedProperties: { private: { mhId: ev.id } },
+  };
+  if ((ev.tipo === "primeira" || ev.tipo === "encontro" || ev.tipo === "bio") && ev.modo !== "online" && cfg.local) corpo.location = cfg.local;
+  if (ev.origem === "google") { delete corpo.description; delete corpo.extendedProperties; if (!ev.pid) corpo.summary = ev.titulo || "Compromisso"; }
+  return corpo;
+}
+async function googleEnviar(env, ev, lista) {
+  const tk = await googleAcesso(env); if (!tk) return;
+  const h = { authorization: "Bearer " + tk, "content-type": "application/json" };
+  if (!ativo(ev)) { if (ev.gid && ev.origem !== "google") await googleApagar(env, ev); return; }
+  const cfg = await lerAgCfg(env), corpo = googleCorpo(ev, cfg);
+  let r = ev.gid ? await fetch(`${G_API}/${encodeURIComponent(ev.gid)}`, { method: "PATCH", headers: h, body: JSON.stringify(corpo) }) : null;
+  if (!r || r.status === 404 || r.status === 410) r = await fetch(G_API, { method: "POST", headers: h, body: JSON.stringify(corpo) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Google: " + ((d.error && d.error.message) || r.status));
+  if (d.id && d.id !== ev.gid) {
+    ev.gid = d.id;
+    const l = lista || (await lerAgenda(env)), x = l.find((e) => e.id === ev.id);
+    if (x) { x.gid = d.id; await gravarAgenda(env, l); }
+  }
+}
+async function googleApagar(env, ev) {
+  if (!ev.gid || ev.origem === "google") return;
+  const tk = await googleAcesso(env); if (!tk) return;
+  await fetch(`${G_API}/${encodeURIComponent(ev.gid)}`, { method: "DELETE", headers: { authorization: "Bearer " + tk } });
+}
+// a cada 15 min: traz o que foi marcado/mudado direto no Google (de ontem até 120 dias)
+export async function googlePuxar(env, agora = Date.now()) {
+  const tk = await googleAcesso(env); if (!tk) return 0;
+  const de = partesBR(agora - DIA).iso, ate = partesBR(agora + 120 * DIA).iso;
+  const itens = []; let pagina = "";
+  for (let i = 0; i < 10; i++) {
+    const q = new URLSearchParams({ singleEvents: "true", maxResults: "2500", timeMin: de + "T00:00:00-03:00", timeMax: ate + "T23:59:59-03:00" });
+    if (pagina) q.set("pageToken", pagina);
+    const r = await fetch(`${G_API}?${q}`, { headers: { authorization: "Bearer " + tk } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { console.log("google listar", r.status, JSON.stringify(d).slice(0, 200)); return 0; }
+    itens.push(...(d.items || [])); pagina = d.nextPageToken || "";
+    if (!pagina) break;
+  }
+  if (pagina) return 0;   // lista incompleta: não mexe em nada
+  let lista = await lerAgenda(env), mudou = false;
+  const cfg = await lerAgCfg(env), pidsMexidos = new Set(), vistosGoogle = new Set(), vistosNossos = new Set();
+  const local = (dt) => { const pz = partesBR(Date.parse(dt)); return { data: pz.iso, hora: String(pz.h).padStart(2, "0") + ":" + String(pz.min).padStart(2, "0") }; };
+  for (const g of itens) {
+    if (g.status === "cancelled" || !g.start || !g.start.dateTime || !g.end || !g.end.dateTime) continue;   // dia inteiro fica de fora
+    const ini = local(g.start.dateTime), dur = Math.max(5, Math.round((Date.parse(g.end.dateTime) - Date.parse(g.start.dateTime)) / 60000));
+    const mhId = g.extendedProperties && g.extendedProperties.private && g.extendedProperties.private.mhId;
+    if (mhId) {   // criado pelo app: se você mudou o horário no Google, a agenda (e a ficha) acompanham
+      vistosNossos.add(mhId);
+      const e = lista.find((x) => x.id === mhId); if (!e) continue;
+      if (e.data !== ini.data || e.hora !== ini.hora || e.dur !== dur) { e.data = ini.data; e.hora = ini.hora; e.dur = dur; e.atualizado = Date.now(); mudou = true; if (e.pid) pidsMexidos.add(e.pid); }
+      continue;
+    }
+    vistosGoogle.add(g.id);
+    // mesmo horário de um agendamento que já está no app (ex.: o que o Dietbox mandou para o Google): não duplica
+    if (lista.some((e) => e.origem !== "google" && e.data === ini.data && e.hora === ini.hora && ativo(e))) continue;
+    const e = lista.find((x) => x.origem === "google" && x.gid === g.id);
+    const tit = txt(g.summary || "Compromisso", 80);
+    if (!e) { const n = limparEvento({ data: ini.data, hora: ini.hora, dur, tipo: "pessoal", titulo: tit, origem: "google", gid: g.id }, cfg); lista.push(n); mudou = true; }
+    else if (e.data !== ini.data || e.hora !== ini.hora || e.dur !== dur || e.titulo !== tit || !ativo(e)) { Object.assign(e, { data: ini.data, hora: ini.hora, dur, titulo: tit, status: "agendado", atualizado: Date.now() }); mudou = true; }
+  }
+  // apagados no Google
+  for (const e of lista) {
+    if (e.data < de || e.data > ate || !ativo(e)) continue;
+    if (e.origem === "google" && !vistosGoogle.has(e.gid)) { e.status = "cancelado"; mudou = true; }
+    else if (e.origem !== "google" && e.gid && !vistosNossos.has(e.id) && e.status !== "realizado") { e.status = "cancelado"; e.atualizado = Date.now(); mudou = true; if (e.pid) pidsMexidos.add(e.pid); }
+  }
+  if (mudou) {
+    lista = lista.filter((e) => !(e.origem === "google" && e.status === "cancelado"));
+    lista = await gravarAgenda(env, lista);
+    for (const pid of pidsMexidos) await agendaParaFicha(env, lista, pid, null);
+  }
+  await env.SUBS.put("gcal:ultima", String(Date.now()));
+  return itens.length;
+}
+async function rotaGoogle(env, p, req, url, ehAdmin) {
+  if (p === "/api/admin/google/conectar" && ehAdmin) {
+    if (!env.GOOGLE_CLIENT_ID) return json({ erro: "Falta configurar o acesso ao Google." }, 503);
+    const st = novoId(); await env.SUBS.put("gstate:" + st, "1", { expirationTtl: 900 });
+    const q = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: G_VOLTA, response_type: "code", scope: G_ESCOPO, access_type: "offline", prompt: "consent", state: st, login_hint: "math.nutri97@gmail.com" });
+    return json({ url: "https://accounts.google.com/o/oauth2/v2/auth?" + q });
+  }
+  if (p === "/api/admin/google/desconectar" && ehAdmin) { await env.SUBS.delete("gcal:token"); return json({ ok: true }); }
+  if (p === "/api/admin/google/sincronizar" && ehAdmin) { const n = await googlePuxar(env); return json({ ok: true, lidos: n, ...(await googleEstado(env)) }); }
+  if (p === "/api/google/callback") {
+    const st = url.searchParams.get("state") || "", code = url.searchParams.get("code") || "";
+    const volta = (msg) => new Response(null, { status: 302, headers: { location: "/painel#google=" + encodeURIComponent(msg) } });
+    if (!/^[a-z0-9]{12}$/.test(st) || !(await env.SUBS.get("gstate:" + st))) return volta("erro");
+    await env.SUBS.delete("gstate:" + st);
+    if (!code) return volta("cancelado");
+    const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: G_VOLTA, grant_type: "authorization_code" }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.refresh_token) { console.log("google callback", r.status, JSON.stringify(d).slice(0, 200)); return volta("erro"); }
+    await env.SUBS.put("gcal:token", JSON.stringify({ refresh: d.refresh_token, access: d.access_token, exp: Date.now() + (d.expires_in || 3600) * 1000 }));
+    // manda para o Google o que já está agendado daqui para frente
+    try { const lista = await lerAgenda(env), hojeIso = partesBR(Date.now()).iso; for (const e of lista) if (e.data >= hojeIso && ativo(e) && e.origem !== "google" && !e.gid) await googleEnviar(env, e, lista); } catch (x) { console.log("google envio inicial", x && x.message); }
+    return volta("ok");
+  }
+  return null;
+}
 async function salvarPac(env, pac) {
   await env.SUBS.put("pac:" + pac.id, JSON.stringify(pac), { metadata: metaPac(pac) });
 }
@@ -309,7 +613,7 @@ async function montarBackup(env, comInternos) {
   const dados = {};
   for (const k of await listarTudo(env, "")) {
     const pre = k.name.split(":")[0];
-    if (pre === "bkp" || pre === "ver" || pre === "iakey" || pre === "iaq" || pre === "img") continue;   // fotos ficam fora do backup em texto (pesadas)   // a chave da IA nunca sai do servidor
+    if (pre === "bkp" || pre === "ver" || pre === "iakey" || pre === "iaq" || pre === "img" || pre === "gcal" || pre === "gstate") continue;   // fotos ficam fora do backup em texto (pesadas)   // a chave da IA nunca sai do servidor
     if (!comInternos && (pre === "sub" || pre === "adm")) continue;   // inscrições de notificação: não vão para fora
     const v = await env.SUBS.get(k.name);
     let val = v; try { val = JSON.parse(v); } catch (e) {}
@@ -458,6 +762,10 @@ async function api(req, env, url) {
     if (!pac || !pac.retorno) return json({ erro: "não encontrado" }, 404);
     pac.confirmacao = { resposta: b.resposta, retorno: pac.retorno, em: Date.now() };
     await salvarPac(env, pac);
+    try {
+      const lista = await lerAgenda(env), ev = lista.find((e) => e.pid === pac.id && ehConsulta(e) && e.data === pac.retorno && ativo(e));
+      if (ev) { ev.status = b.resposta === "confirmo" ? "confirmado" : "agendado"; ev.pedeRemarcar = b.resposta === "remarcar"; await gravarAgenda(env, lista); }
+    } catch (x) {}
     return json({ ok: true, confirmacao: pac.confirmacao });
   }
   if (p === "/api/checkin" && req.method === "POST") {
@@ -485,6 +793,7 @@ async function api(req, env, url) {
   }
 
 
+  if (p === "/api/google/callback") return await rotaGoogle(env, p, req, url, false);
   // foto do laudo: só quem tem o link do paciente
   const mImg = p.match(/^\/api\/img\/([a-z0-9]+)\/([a-z0-9]{12})$/);
   if (mImg && req.method === "GET") {
@@ -584,7 +893,7 @@ async function api(req, env, url) {
     if (url.searchParams.get("formato") === "drive") return json({ pasta: partesBR(Date.now()).iso, arquivos: arquivosDrive(bk) });
     return new Response(JSON.stringify(bk), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
-  if (req.method !== "POST" && !((p === "/api/admin/pacientes" || p === "/api/admin/avisos" || p === "/api/admin/financeiro" || p === "/api/admin/catalogo" || p === "/api/admin/taxas" || p === "/api/admin/ia" || p === "/api/admin/ia-conversas" || p === "/api/admin/bios") && req.method === "GET")) return json({ erro: "método não permitido" }, 405);
+  if (req.method !== "POST" && !((p === "/api/admin/pacientes" || p === "/api/admin/avisos" || p === "/api/admin/financeiro" || p === "/api/admin/catalogo" || p === "/api/admin/taxas" || p === "/api/admin/ia" || p === "/api/admin/ia-conversas" || p === "/api/admin/bios" || p === "/api/admin/agenda") && req.method === "GET")) return json({ erro: "método não permitido" }, 405);
 
   // ----- painel -----
   if (p === "/api/admin/login") {
@@ -738,6 +1047,8 @@ Regras: use ponto como separador decimal; altura em metros (ex.: 1.75); se um va
       return json({ avaliacao: { data: /^\d{4}-\d{2}-\d{2}$/.test(o.data || "") ? o.data : null, paciente: typeof o.paciente === "string" ? o.paciente.slice(0, 80) : null,
         tipo: "bio", peso: num(o.peso), altura, circ: [], dobras: [], res, img: b.img } });
     }
+    { const r = await rotaAgenda(env, p, req, b, url); if (r) return r; }
+    if (p.startsWith("/api/admin/google/")) { const r = await rotaGoogle(env, p, req, url, true); if (r) return r; }
     if (p === "/api/admin/bios") {
       if (req.method === "POST") {   // marcar resultado como comentado
         if (!ID_RE.test(b.pid || "")) return json({ erro: "dados inválidos" }, 400);
@@ -898,6 +1209,7 @@ Regras: use ponto como separador decimal; altura em metros (ex.: 1.75); se um va
       }
       if (atual && atual.id) await guardarVersao(env, pac.id, "antes de salvar");
       await salvarPac(env, pac);
+      try { await fichaParaAgenda(env, pac, atual); } catch (x) { console.log("agenda", x && x.message); }
       return json({ ok: true, paciente: pac });
     }
     if (p === "/api/admin/excluir") {
@@ -1341,6 +1653,7 @@ export default {
       await tentar("bioimpedâncias", () => lembrarBios(env, agora));
       if (inicioHora && (h === 15 || h === 23)) await tentar("suplementos", () => lembrar(env, agora)); // 12:00 e 20:00 Brasília
       await tentar("doses no horário", () => lembrarDoses(env, agora));
+      await tentar("google agenda", () => googlePuxar(env, agora));
       if (inicioHora && h === 15) await tentar("selos", () => avisarSelosTempo(env));
       if (inicioHora && h === 21) await tentar("véspera", () => lembrarVespera(env, agora)); // 18:00 Brasília
       const b = partesBR(agora);

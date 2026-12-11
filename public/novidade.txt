@@ -1,1 +1,1 @@
-Pacientes Start também veem a lista de suplementos e medicações com horários (lembretes continuam só no Premium)
+Agenda no painel (dia e semana), ligada às fichas dos pacientes
