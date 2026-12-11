@@ -3795,7 +3795,8 @@ const RX_ANIMAL = /carne|frango|peixe|porco|lombo|atum|sardinha|ovo|whey|leite|i
 function restricoesPaciente(){
   const A = lerJSON(CHAVE_ACOMP) || {};
   const c = new Set(A.cond || []);
-  const alerg = semAcentoR(A.alergia).split(/[,;\n]| e /).map(x => x.trim()).filter(x => x.length >= 4);
+  let alerg = semAcentoR(A.alergia).split(/[,;\n]| e /).map(x => x.trim()).filter(x => x.length >= 4);
+  if (alerg.some(x => x.startsWith("oleaginosa"))) alerg = [...alerg, "castanha", "noz", "nozes", "amendoa", "avela", "pistache", "macadamia", "pecan"];
   return { c, alerg };
 }
 function trocaPermitida(nome){ try { return trocaPermitida2(nome); } catch(e){ return true; } }   // a calculadora roda antes destas constantes existirem

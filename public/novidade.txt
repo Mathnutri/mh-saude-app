@@ -1,2 +1,1 @@
-Condições e restrições do paciente (aba Plano da ficha)
-As trocas do app passam a respeitar essas restrições
+Alergia: escrever "oleaginosas" tira castanhas, nozes, amêndoas e similares

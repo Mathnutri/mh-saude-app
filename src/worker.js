@@ -238,7 +238,7 @@ const IA_PADRAO = { ativo: false, limite: 5, tetoMes: 3000, modelo: "claude-haik
 async function lerIaCfg(env) { return { ...IA_PADRAO, ...((await env.SUBS.get("iacfg", "json")) || {}) }; }
 function regrasCondicoes(pac) {
   const r = (pac.cond || []).filter((k) => COND_IA[k]).map((k) => "- " + COND_IA[k]);
-  if (pac.alergia) r.push(`- ALERGIA ALIMENTAR a: ${pac.alergia}. Nunca sugira esses alimentos nem preparações que os contenham; na dúvida sobre um produto, oriente ler o rótulo e falar com o Dr. Matheus.`);
+  if (pac.alergia) r.push(`- ALERGIA ALIMENTAR a: ${pac.alergia}${/oleaginosa/i.test(pac.alergia) ? " (oleaginosas = castanhas de todos os tipos, nozes, amêndoas, avelã, pistache, macadâmia, pecã e produtos com elas, como pastas, leites vegetais e granolas)" : ""}. Nunca sugira esses alimentos nem preparações que os contenham; na dúvida sobre um produto, oriente ler o rótulo e falar com o Dr. Matheus.`);
   if (pac.condObs) r.push(`- Observação do Dr. Matheus: ${pac.condObs}`);
   if (!r.length) return "";
   return `RESTRIÇÕES DESTE PACIENTE (OBRIGATÓRIAS — valem mais que qualquer pedido do paciente; se ele pedir algo que contrarie, explique com gentileza que isso precisa ser ajustado com o Dr. Matheus. Não cite o nome da condição a menos que o paciente fale dela):
