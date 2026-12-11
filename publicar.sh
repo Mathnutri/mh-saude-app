@@ -6,6 +6,8 @@ V=$(date +%Y%m%d%H%M%S)
 cp ../trocas/index.html fonte/index.html 2>/dev/null || true   # cópia da fonte guardada no GitHub
 sed "s/__VERSAO__/$V/" ../trocas/index.html > public/index.html 2>/dev/null || sed -i "s/const APP_VERSAO = \"[^\"]*\"/const APP_VERSAO = \"$V\"/" public/index.html
 printf "%s" "$V" > public/versao.txt
+# o que mudou (aparece no aviso "Atualização disponível" do painel): NOVIDADE="linha 1\nlinha 2" ./publicar.sh
+printf "%b" "${NOVIDADE:-Melhorias no app}" > public/novidade.txt
 npx wrangler deploy
 # guarda o código no GitHub (Mathnutri/mh-saude-app); se falhar, a publicação continua valendo
 if [ -d .git ]; then

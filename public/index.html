@@ -871,23 +871,50 @@
 
 <script>
 /* Atualização automática: ao voltar para o app, confere se há versão nova */
-const APP_VERSAO = "20261211140635";
+const APP_VERSAO = "20261211141609";
 const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname);
 (function(){ const m = location.hash.match(/^#p=([a-z0-9]{12})$/); if (m) location.replace("/p/" + m[1]); })();
 const PID_URL = (location.pathname.match(/^\/p\/([a-z0-9]{12})\/?$/) || [])[1] || null;
 if (PID_URL) { try { localStorage.setItem("mh-paciente-id", JSON.stringify(PID_URL)); } catch(e){} }
 if (MODO_PAINEL) document.documentElement.classList.add("modo-painel");
+/* No painel nunca atualiza sozinho: mostra um aviso e o Dr. Matheus decide quando. */
+let pnSujo = false, versaoAdiada = "", versaoAdiadaAte = 0;
 async function checarVersao(){
   try {
     const v = (await (await fetch("/versao.txt", { cache:"no-store" })).text()).trim();
-    if (v && v !== APP_VERSAO && !/__VERSAO/.test(APP_VERSAO)){
-      const ativo = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-      if (!ativo) location.reload();
+    if (!v || v === APP_VERSAO || /__VERSAO/.test(APP_VERSAO)) return;
+    if (MODO_PAINEL){
+      if (v === versaoAdiada && Date.now() < versaoAdiadaAte) return;
+      let nov = ""; try { nov = (await (await fetch("/novidade.txt", { cache:"no-store" })).text()).trim(); } catch(e){}
+      avisoAtualizacao(v, nov);
+      return;
     }
+    const ativo = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (!ativo) location.reload();
   } catch(e){}
+}
+function avisoAtualizacao(v, nov){
+  let el = document.getElementById("aviso-versao");
+  if (!el){
+    el = document.createElement("div"); el.id = "aviso-versao";
+    el.style.cssText = "position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:100;max-width:560px;margin:0 auto;background:#142313;color:#f4efe7;border:1px solid #c9a752;border-radius:18px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.25);font:15px/1.4 'Bricolage Grotesque',sans-serif";
+    document.body.appendChild(el);
+  }
+  const msgs = nov ? nov.split("\n").filter(Boolean) : [];
+  el.innerHTML = `<b style="color:#e3c77a;font-family:Fraunces,Georgia,serif;font-weight:400;font-size:18px">🔄 Atualização disponível</b>
+    ${msgs.length ? `<ul style="margin:6px 0 0;padding-left:18px">${msgs.map(m => `<li>${m.replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]))}</li>`).join("")}</ul>` : ""}
+    ${pnSujo ? `<p style="margin:8px 0 0;color:#f0b38f">⚠️ Você tem alterações não salvas na ficha. Salve antes de atualizar.</p>` : ""}
+    <div style="display:flex;gap:8px;margin-top:12px"><button type="button" id="av-agora" style="flex:1;border:0;border-radius:999px;padding:11px;background:#c9a752;color:#0e1a0d;font:700 15px 'Bricolage Grotesque',sans-serif">Atualizar agora</button>
+    <button type="button" id="av-depois" style="flex:1;border:1px solid #2e4429;border-radius:999px;padding:11px;background:transparent;color:#f4efe7;font:600 15px 'Bricolage Grotesque',sans-serif">Depois</button></div>`;
+  el.querySelector("#av-agora").onclick = () => {
+    if (pnSujo && !confirm("Há alterações não salvas na ficha. Atualizar mesmo assim e perder essas alterações?")) return;
+    location.reload();
+  };
+  el.querySelector("#av-depois").onclick = () => { versaoAdiada = v; versaoAdiadaAte = Date.now() + 10 * 60000; el.remove(); };
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checarVersao(); });
 setTimeout(checarVersao, 1500);
+if (MODO_PAINEL) setInterval(() => { if (!document.hidden) checarVersao(); }, 60000);
 </script>
 <script id="nucleo">
 /* =====================================================================
@@ -2104,7 +2131,7 @@ async function abrirPaciente(id){
   carregarFinanceiroForm(null);
   $("pn-titulo").textContent = "Novo paciente";
   desenharResumoPac(null); mostrarSecaoPac("acomp"); $("ver-box").classList.add("oculto");
-  mostrarPn("pn-edicao");
+  mostrarPn("pn-edicao"); pnSujo = false;
   if (id){
     $("pn-titulo").textContent = "Carregando…";
     try {
@@ -2212,7 +2239,7 @@ async function salvarPaciente(){
     const d = await apiAdmin("/api/admin/salvar", dados);
     pacienteAtual = d.paciente;
     carregarFinanceiroForm(d.paciente);
-    bonusEdit = (d.paciente.bonus || []).slice(); calDatasEdit = (d.paciente.calDatas || []).slice(); biosEdit = (d.paciente.bios || []).map(x => ({ ...x })); desenharBios();
+    pnSujo = false; bonusEdit = (d.paciente.bonus || []).slice(); calDatasEdit = (d.paciente.calDatas || []).slice(); biosEdit = (d.paciente.bios || []).map(x => ({ ...x })); desenharBios();
     realizadosEdit = (d.paciente.realizados || []).slice(); desenharRealizados(); desenharHistorico(d.paciente);
     $("pn-titulo").textContent = d.paciente.nome;
     $("pn-excluir").classList.remove("oculto");
@@ -3718,6 +3745,8 @@ function desenharBios(){
   el.querySelectorAll("[data-k]").forEach(inp => inp.onchange = () => { const x = biosEdit[Number(inp.dataset.i)]; x[inp.dataset.k] = inp.type === "checkbox" ? inp.checked : inp.value; desenharBios(); });
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { biosEdit.splice(Number(b.dataset.del), 1); desenharBios(); });
 }
+$("pn-edicao").addEventListener("input", () => { pnSujo = true; });
+$("pn-edicao").addEventListener("change", () => { pnSujo = true; });
 $("bio-add").onclick = () => { biosEdit.push({ id: novoIdBio(), tipo: "bonus", data: "", hora: "", com: false }); $("bio-box").open = true; desenharBios(); };
 
 /* painel: quadros da lista de pacientes */
