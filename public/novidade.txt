@@ -1,2 +1,1 @@
-Foto da bioimpedância: a IA lê os números e você escreve o laudo (aba Avaliação)
-Laudo também no envio por PDF
+A foto da bioimpedância é apagada depois do envio (o paciente vê só os números e o laudo)

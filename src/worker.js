@@ -683,6 +683,7 @@ async function api(req, env, url) {
         const av = limparAvaliacao(b.avaliacao);
         if (!av) return json({ erro: "não encontrei a data da avaliação no PDF" }, 400);
         lista = lista.filter((x) => !(x.data === av.data && x.tipo === av.tipo));
+        if (av.img) { await env.SUBS.delete(`img:${b.id}:${av.img}`); av.img = ""; }   // a foto só serve para a leitura: apaga ao enviar
         lista.push(av);
       } else {
         const sai = lista.find((x) => x.id === b.aid);
@@ -700,7 +701,7 @@ async function api(req, env, url) {
       if (!m) return json({ erro: "imagem inválida" }, 400);
       if (m[2].length > 3_000_000) return json({ erro: "imagem muito grande" }, 413);
       const id = novoId();
-      await env.SUBS.put(`img:${b.pid}:${id}`, m[2], { metadata: { t: m[1] } });
+      await env.SUBS.put(`img:${b.pid}:${id}`, m[2], { metadata: { t: m[1] }, expirationTtl: 86400 });   // se não for enviada, some em 1 dia
       return json({ img: id });
     }
     if (p === "/api/admin/ler-avaliacao") {   // a IA lê a foto da bioimpedância e devolve os números para conferir
