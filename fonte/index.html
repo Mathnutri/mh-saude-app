@@ -792,11 +792,11 @@
       <label>Metas até o retorno</label>
       <input id="p-m1" class="campo" type="text" placeholder="Meta 1"><input id="p-m2" class="campo" type="text" placeholder="Meta 2" style="margin-top:6px"><input id="p-m3" class="campo" type="text" placeholder="Meta 3" style="margin-top:6px">
       <div id="p-supl-box">
-        <label>Suplementos do dia <span class="selo" style="margin:0 0 0 6px;padding:2px 8px;font-size:10px">Premium</span></label>
+        <label>Suplementos do dia <small class="aviso" style="font-weight:400">(todos veem a lista e os horários; lembretes no Premium)</small></label>
         <div id="p-supl"></div>
         <button class="btn btn-leve" type="button" onclick="addSupl()">+ Adicionar suplemento</button>
         <p class="aviso" style="margin:2px 0 0">Com horário: o paciente recebe o aviso na hora de cada dose. Sem horário: aviso às 12:00. Às 20:00 vai um lembrete do que ainda faltar.</p>
-        <label style="margin-top:14px">💊 Medicações <span class="selo" style="margin:0 0 0 6px;padding:2px 8px;font-size:10px">Premium</span></label>
+        <label style="margin-top:14px">💊 Medicações <small class="aviso" style="font-weight:400">(lembretes no Premium)</small></label>
         <div id="p-meds"></div>
         <button class="btn btn-leve" type="button" onclick="addMed()">+ Adicionar medicação</button>
         <p class="aviso" style="margin:2px 0 0">Só lembrete, conforme a prescrição médica do paciente. O assistente com IA não comenta medicações.</p>
@@ -1680,6 +1680,14 @@ function renderAcomp(){
       h += `<div class="card"><h2>🎯 Minhas metas até o retorno</h2>` + A.metas.map(m => `<div class="meta"><span>• ${esc(m)}</span></div>`).join("") + `</div>`;
     }
   }
+  if (!premium && ((A.supl || []).length || (A.meds || []).length)){
+    const doses = tomadasDoDia(A, hojeISO());
+    const linha = x => `<div class="meta"><span>${x.hora ? `<b>${esc(x.hora)}</b> · ` : ""}${x.dose ? `<b>${esc(x.dose)}</b> de ` : ""}${esc(x.nome)}${x.sat ? ` <small class="aviso">(saturação · dia ${esc(x.sat)})</small>` : ""}</span></div>`;
+    const ds = doses.filter(x => x.tipo === "s"), dm = doses.filter(x => x.tipo === "m");
+    if (ds.length) h += `<div class="card"><h2>💊 Seus suplementos</h2>` + ds.map(linha).join("") + `</div>`;
+    if (dm.length) h += `<div class="card"><h2>🩺 Suas medicações</h2>` + dm.map(linha).join("") + `<p class="aviso" style="margin:8px 0 0">Conforme a sua prescrição médica.</p></div>`;
+    h += `<div class="card av-teaser" style="margin-top:-6px">🔔 <b>No Premium</b> você recebe o lembrete no celular na hora de cada dose e marca o que já tomou.</div>`;
+  }
   if (premium && ((A.supl || []).length || (A.meds || []).length)){
     const feitos = feitosHoje(), doses = tomadasDoDia(A, hojeISO());
     const linhaDose = x => `<label class="meta ${feitos[x.k] ? "feita" : ""}"><input type="checkbox" class="chk-supl" data-k="${esc(x.k)}" ${feitos[x.k] ? "checked" : ""}><span>${x.hora ? `<b>${esc(x.hora)}</b> · ` : ""}${x.dose ? `<b>${esc(x.dose)}</b> de ` : ""}${esc(x.nome)}${x.sat ? ` <small class="aviso">(saturação · dia ${esc(x.sat)})</small>` : ""}</span></label>`;
@@ -2244,8 +2252,8 @@ function dadosDoFormulario(){
     metas: ["p-m1","p-m2","p-m3"].map(id => $(id).value.trim()).filter(Boolean),
     appPremium: !ehPremForm() && appPremForm(),
     ia: appPremForm() && $("p-plano").value !== "parceiro" && $("p-ia").checked,
-    supl: appPremForm() ? lerDoses("p-supl") : [],
-    meds: appPremForm() ? lerDoses("p-meds") : [],
+    supl: lerDoses("p-supl"),
+    meds: lerDoses("p-meds"),
     obs: $("p-obs").value.trim(), protocolos: protocolosEdit,
     ...(planoEnvio !== undefined ? { cardapio: planoEnvio } : {}) };
 }
@@ -2525,7 +2533,7 @@ const appPremForm = () => ehPremForm() || ($("p-app").checked && ["start","adefi
 function atualizarAppBox(){
   $("p-app-box").classList.toggle("oculto", !["start","adefinir"].includes($("p-plano").value));
   $("p-ia-box").classList.toggle("oculto", !appPremForm() || $("p-plano").value === "parceiro");
-  $("p-supl-box").classList.toggle("oculto", !appPremForm()); $("pn-protocolos").classList.toggle("oculto", !appPremForm());
+  $("pn-protocolos").classList.toggle("oculto", !appPremForm());
 }
 $("p-app").addEventListener("change", atualizarAppBox);
 function totalPacoteForm(){

@@ -1,3 +1,1 @@
-Horários nos suplementos (e leitura automática do plano)
-Área de medicações com lembrete
-Saturação de creatina
+Pacientes Start também veem a lista de suplementos e medicações com horários (lembretes continuam só no Premium)

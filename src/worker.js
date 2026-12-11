@@ -42,8 +42,8 @@ function limparPaciente(b) {
     retorno: /^\d{4}-\d{2}-\d{2}$/.test(b.retorno || "") ? b.retorno : null,
     hora: /^\d{2}:\d{2}$/.test(b.hora || "") ? b.hora : null,
     metas: (Array.isArray(b.metas) ? b.metas : []).map((m) => txt(m, 120).trim()).filter(Boolean).slice(0, 5),
-    supl: app ? limparDoses(b.supl, true) : [],
-    meds: app ? limparDoses(b.meds, false) : [],   // medicações: só lembrete (o assistente não comenta)
+    supl: limparDoses(b.supl, true),   // todos veem a lista; lembretes só no Premium (dadosDoLembrete)
+    meds: limparDoses(b.meds, false),   // medicações: só lembrete (o assistente não comenta)
     obs: txt(b.obs, 600).trim(),
     protocolos: limparProtocolos(b.protocolos),
     // pacote: Start = 1 encontro; Premium = 2, 6 ou 12 encontros
