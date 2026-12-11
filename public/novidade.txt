@@ -1,1 +1,3 @@
-A foto da bioimpedância é apagada depois do envio (o paciente vê só os números e o laudo)
+Horários nos suplementos (e leitura automática do plano)
+Área de medicações com lembrete
+Saturação de creatina
