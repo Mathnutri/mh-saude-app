@@ -42,9 +42,8 @@ function limparPaciente(b) {
     retorno: /^\d{4}-\d{2}-\d{2}$/.test(b.retorno || "") ? b.retorno : null,
     hora: /^\d{2}:\d{2}$/.test(b.hora || "") ? b.hora : null,
     metas: (Array.isArray(b.metas) ? b.metas : []).map((m) => txt(m, 120).trim()).filter(Boolean).slice(0, 5),
-    supl: app
-      ? (Array.isArray(b.supl) ? b.supl : []).slice(0, 12).map((x) => ({ nome: txt(x && x.nome, 60).trim(), dose: txt(x && x.dose, 30).trim() })).filter((x) => x.nome)
-      : [],
+    supl: app ? limparDoses(b.supl, true) : [],
+    meds: app ? limparDoses(b.meds, false) : [],   // medicações: só lembrete (o assistente não comenta)
     obs: txt(b.obs, 600).trim(),
     protocolos: limparProtocolos(b.protocolos),
     // pacote: Start = 1 encontro; Premium = 2, 6 ou 12 encontros
@@ -274,7 +273,8 @@ O que você NÃO PODE fazer (regras firmes):
 ${regrasCondicoes(pac)}DADOS DO PACIENTE (use só para personalizar; não liste tudo de volta)
 Plano de acompanhamento: ${pac.plano}${pac.retorno && pac.retorno > "1900" ? `; próxima consulta: ${pac.retorno}` : ""}
 Metas combinadas: ${(pac.metas || []).join("; ") || "—"}
-Suplementos prescritos: ${(pac.supl || []).map((x) => `${x.nome}${x.dose ? " " + x.dose : ""}`).join("; ") || "—"}
+Suplementos prescritos: ${(pac.supl || []).map((x) => `${x.nome}${x.dose ? " " + x.dose : ""}${(x.horas || []).length ? " às " + x.horas.join(", ") : ""}${x.sat ? ` (saturação de creatina iniciada em ${x.sat.ini}: 7 dias de 3 × 5 g a cada 6 h, depois 5 g por dia)` : ""}`).join("; ") || "—"}
+(Medicações do paciente: não comente nem oriente; para qualquer dúvida sobre remédios, oriente falar com o médico que prescreveu.)
 Orientações do Dr.: ${pac.obs || "—"}
 Últimas avaliações: ${avs || "—"}
 Últimos check-ins semanais: ${cks || "—"}
@@ -963,32 +963,68 @@ Regras: use ponto como separador decimal; altura em metros (ex.: 1.75); se um va
   if (!reg) return json({ erro: "não inscrito" }, 404);
   if (p === "/api/status") {
     const dia = /^\d{4}-\d{2}-\d{2}$/.test(b.dia) ? b.dia : hoje();
-    const n = await qtdSupl(env, reg);
-    const feitos = b.todos ? Array(n).fill(true) : (Array.isArray(b.feitos) ? b.feitos.slice(0, 12).map(Boolean) : []);
-    reg.feitos = { [dia]: feitos };
+    let feitos = {};
+    if (b.todos) { const d = await dadosDoLembrete(env, reg); for (const x of d ? tomadasDoDia(d, dia) : []) feitos[x.k] = true; }
+    else if (b.feitos && typeof b.feitos === "object" && !Array.isArray(b.feitos)) for (const k of Object.keys(b.feitos).slice(0, 60)) { if (/^[sm]\d{1,2}@(\d{2}:\d{2}|-)$/.test(k) && b.feitos[k]) feitos[k] = true; }
+    reg.feitos = { [dia]: feitos, av: (reg.feitos || {}).av };
     await env.SUBS.put(k, JSON.stringify(reg));
     return json({ ok: true });
   }
-  if (p === "/api/estado") return json({ dia: hoje(), feitos: (reg.feitos || {})[hoje()] || [] });
+  if (p === "/api/estado") { const f = (reg.feitos || {})[hoje()]; return json({ dia: hoje(), feitos: f && !Array.isArray(f) ? f : {} }); }
   if (p === "/api/sair") { await env.SUBS.delete(k); return json({ ok: true }); }
   return json({ erro: "não encontrado" }, 404);
 }
 
+
+// ----- doses do dia: suplementos e medicações com horários; saturação de creatina (7 dias: 3 × 5 g a cada 6 h, depois 5 g/dia) -----
+function limparDoses(lista, comSat) {
+  return (Array.isArray(lista) ? lista : []).slice(0, 12).map((x) => {
+    const o = { nome: txt(x && x.nome, 60).trim(), dose: txt(x && x.dose, 30).trim(),
+      horas: [...new Set((Array.isArray(x && x.horas) ? x.horas : []).filter((h) => /^\d{2}:\d{2}$/.test(h || "")))].sort().slice(0, 6) };
+    if (comSat && x && x.sat && /^\d{4}-\d{2}-\d{2}$/.test(x.sat.ini || "")) o.sat = { ini: x.sat.ini, h1: /^\d{2}:\d{2}$/.test(x.sat.h1 || "") ? x.sat.h1 : "08:00" };
+    return o;
+  }).filter((x) => x.nome);
+}
+const somaHora = (h, mais) => { const [a, b] = (h || "08:00").split(":").map(Number); return String((a + mais) % 24).padStart(2, "0") + ":" + String(b || 0).padStart(2, "0"); };
+const diasEntreISO = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 86400000);
+function tomadasDoDia(pac, dia) {
+  const out = [];
+  const add = (lista, tipo) => (lista || []).forEach((x, i) => {
+    if (!x || !x.nome) return;
+    const base = { tipo, nome: x.nome };
+    if (tipo === "s" && x.sat && x.sat.ini && dia >= x.sat.ini) {
+      const d = diasEntreISO(x.sat.ini, dia), h1 = x.sat.h1 || "08:00";
+      if (d < 7) { for (const m of [0, 6, 12]) { const h = somaHora(h1, m); out.push({ ...base, hora: h, dose: "5 g", k: `${tipo}${i}@${h}` }); } return; }
+      const h = (x.horas && x.horas[0]) || h1; out.push({ ...base, hora: h, dose: "5 g", k: `${tipo}${i}@${h}` }); return;
+    }
+    const hs = (x.horas || []).filter(Boolean);
+    if (!hs.length) out.push({ ...base, hora: "", dose: x.dose, k: `${tipo}${i}@-` });
+    else for (const h of hs) out.push({ ...base, hora: h, dose: x.dose, k: `${tipo}${i}@${h}` });
+  });
+  add(pac && pac.supl, "s"); add(pac && pac.meds, "m");
+  return out;
+}
+const textoDose = (x) => (x.dose ? x.dose + " de " : "") + x.nome;
+function agruparDoses(lista) {
+  const g = new Map();
+  for (const x of lista) { const k = x.k.split("@")[0]; const a = g.get(k) || { x, horas: [] }; if (x.hora) a.horas.push(x.hora); g.set(k, a); }
+  return [...g.values()].map(({ x, horas }) => textoDose(x) + (horas.length > 1 ? ` (${listaNatural(horas)})` : ""));
+}
 async function dadosDoLembrete(env, reg) {
   if (reg.pid) {
     const pac = await env.SUBS.get("pac:" + reg.pid, "json");
     if (!temApp(pac)) return null;
-    return { nome: pac.nome, supl: pac.supl || [] };
+    return { nome: pac.nome, supl: pac.supl || [], meds: pac.meds || [] };
   }
-  return { nome: reg.nome, supl: reg.supl || [] };
+  return { nome: reg.nome, supl: reg.supl || [], meds: [] };
 }
 async function qtdSupl(env, reg) {
   const d = await dadosDoLembrete(env, reg);
   return d ? d.supl.length : 0;
 }
 
-export async function lembrar(env) {
-  const dia = hoje();
+export async function lembrar(env, agora = Date.now()) {
+  const dia = hoje(), b = partesBR(agora), hhmm = String(b.h).padStart(2, "0") + ":" + String(b.min).padStart(2, "0"), noite = b.h >= 19;
   let cursor, enviados = 0;
   do {
     const l = await env.SUBS.list({ prefix: "sub:", cursor });
@@ -997,12 +1033,12 @@ export async function lembrar(env) {
       const reg = await env.SUBS.get(name, "json");
       if (!reg) continue;
       const d = await dadosDoLembrete(env, reg);
-      if (!d || !d.supl.length) continue;
-      const f = (reg.feitos || {})[dia] || [];
-      const pend = d.supl.filter((_, i) => !f[i]);
+      if (!d) continue;
+      const fx = (reg.feitos || {})[dia], f = fx && !Array.isArray(fx) ? fx : {};
+      const pend = tomadasDoDia(d, dia).filter((x) => !f[x.k] && (noite ? (!x.hora || x.hora <= hhmm) : !x.hora));
       if (!pend.length) continue;
       const primeiro = (d.nome || "").split(" ")[0];
-      const body = `${primeiro ? primeiro + ", " : ""}ainda falta tomar ${listaNatural(pend.map((x) => (x.dose ? x.dose + " de " : "") + x.nome.toLowerCase()))} hoje.`;
+      const body = `${primeiro ? primeiro + ", " : ""}ainda falta tomar ${listaNatural(agruparDoses(pend))} hoje.`;
       try {
         const r = await sendPush(reg.sub, JSON.stringify({ title: "💊 Lembrete dos suplementos", body, dia }), env);
         if (r.status === 404 || r.status === 410) await env.SUBS.delete(name);
@@ -1114,6 +1150,39 @@ export async function lembrarCheckin(env, agora = Date.now()) {
   }
   const enviados = msgs.size ? await enviarPorPid(env, msgs) : 0;
   console.log(`lembretes de check-in: ${enviados}`);
+  return enviados;
+}
+// aviso na hora de cada dose (suplementos e medicações com horário)
+export async function lembrarDoses(env, agora = Date.now()) {
+  const b = partesBR(agora), dia = b.iso, agoraMin = b.h * 60 + b.min;
+  let cursor, enviados = 0;
+  do {
+    const l = await env.SUBS.list({ prefix: "sub:", cursor });
+    cursor = l.list_complete ? undefined : l.cursor;
+    for (const { name } of l.keys) {
+      const reg = await env.SUBS.get(name, "json");
+      if (!reg || !reg.pid) continue;
+      const d = await dadosDoLembrete(env, reg);
+      if (!d || (!d.supl.length && !d.meds.length)) continue;
+      const fx = (reg.feitos || {})[dia], f = fx && !Array.isArray(fx) ? fx : {};
+      const av = reg.avisoDose && reg.avisoDose.dia === dia ? reg.avisoDose.k : [];
+      const devidas = tomadasDoDia(d, dia).filter((x) => {
+        if (!x.hora || f[x.k] || av.includes(x.k)) return false;
+        const [hh, mm] = x.hora.split(":").map(Number), m = hh * 60 + mm;
+        return agoraMin >= m && agoraMin - m < 45;   // janela de 45 min (o agendador roda a cada 15)
+      });
+      if (!devidas.length) continue;
+      const med = devidas.some((x) => x.tipo === "m"), primeiro = (d.nome || "").split(" ")[0];
+      const corpo = { title: med ? "🩺 Hora do remédio" : "💊 Hora do suplemento", body: `${primeiro ? primeiro + ", agora: " : "Agora: "}${listaNatural(agruparDoses(devidas))}.`, dia };
+      reg.avisoDose = { dia, k: [...av, ...devidas.map((x) => x.k)].slice(-40) };
+      try {
+        const r = await sendPush(reg.sub, JSON.stringify(corpo), env);
+        if (r.status === 404 || r.status === 410) { await env.SUBS.delete(name); continue; }
+        if (r.ok) enviados++;
+      } catch (e) { console.log("falha dose", e && e.message); }
+      await env.SUBS.put(name, JSON.stringify(reg));
+    }
+  } while (cursor);
   return enviados;
 }
 // véspera (18:00): resumo para o Dr. Matheus dos injetáveis e calorimetrias de amanhã
@@ -1270,7 +1339,8 @@ export default {
       await tentar("avisos agendados", () => enviarAvisosAgendados(env, agora));
       await tentar("retornos", () => lembrarRetornos(env, agora));
       await tentar("bioimpedâncias", () => lembrarBios(env, agora));
-      if (inicioHora && (h === 15 || h === 23)) await tentar("suplementos", () => lembrar(env)); // 12:00 e 20:00 Brasília
+      if (inicioHora && (h === 15 || h === 23)) await tentar("suplementos", () => lembrar(env, agora)); // 12:00 e 20:00 Brasília
+      await tentar("doses no horário", () => lembrarDoses(env, agora));
       if (inicioHora && h === 15) await tentar("selos", () => avisarSelosTempo(env));
       if (inicioHora && h === 21) await tentar("véspera", () => lembrarVespera(env, agora)); // 18:00 Brasília
       const b = partesBR(agora);
