@@ -1,1 +1,2 @@
-Alergia: escrever "oleaginosas" tira castanhas, nozes, amêndoas e similares
+Foto da bioimpedância: a IA lê os números e você escreve o laudo (aba Avaliação)
+Laudo também no envio por PDF

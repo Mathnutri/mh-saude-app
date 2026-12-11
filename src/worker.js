@@ -81,6 +81,8 @@ function limparAvaliacao(a) {
     altura: n(a.altura), peso: n(a.peso), circ: lista(a.circ, 30), dobras: lista(a.dobras, 20),
     res: (Array.isArray(a.res) ? a.res : []).slice(0, 20).map((r) => ({ k: txt(r && r.k, 20), n: txt(r && r.n, 40), u: txt(r && r.u, 6), v: n(r && r.v), rec: txt(r && r.rec, 40), sit: txt(r && r.sit, 30) })).filter((r) => r.k && r.v != null),
     arquivo: txt(a.arquivo, 120), enviado: Date.now(),
+    laudo: txt(a.laudo, 2000).trim(),                                   // comentário do Dr. Matheus (o paciente vê)
+    img: /^[a-z0-9]{12}$/.test(a.img || "") ? a.img : "",               // foto do laudo original (img:<pid>:<id>)
   };
 }
 /* ---------- financeiro (só o painel vê) ---------- */
@@ -220,6 +222,9 @@ const metaPac = (pac) => ({ nome: pac.nome, plano: pac.plano, retorno: pac.retor
   inj: (pac.injetaveis || []).flatMap((x) => (x.aplic || []).filter((a) => !a.feita).map((a) => ({ c: a.consulta || 0, d: a.data || "", a: (x.ativo || "").slice(0, 24) }))).slice(0, 6),
   enc: (Number.isInteger(pac.encontros) ? pac.encontros : pac.plano === "premium" ? 2 : pac.plano === "intermediario" ? 3 : pac.plano === "adefinir" ? 0 : 1) + (pac.bonus || []).length, bn: (pac.bonus || []).length, rz: realizadosDe(pac).length, ur: realizadosDe(pac).slice(-1)[0] || null, nac: (pac.historico || []).length + 1, tot: totalEncontros(pac) });
 
+// campos que a IA procura na foto da bioimpedância (mesmas chaves da leitura de PDF)
+const AV_LER = [["imc", "IMC", ""], ["pgordura", "% Gordura", "%"], ["pmagra", "% Massa magra", "%"], ["mgorda", "Massa gorda", "kg"], ["mmagra", "Massa magra", "kg"],
+  ["mmusc", "Massa muscular", "kg"], ["visceral", "Gordura visceral", ""], ["agua", "Água corporal", ""], ["tmb", "Taxa metabólica basal", "kcal"], ["idademet", "Idade metabólica", "anos"]];
 // ----- Assistente (IA) -----
 const COND_IA = {
   lactose: "Intolerância à lactose: nunca sugira leite, iogurte, queijos, requeijão, creme de leite, manteiga ou whey concentrado comuns; use só versões zero lactose ou bebidas vegetais.",
@@ -304,7 +309,7 @@ async function montarBackup(env, comInternos) {
   const dados = {};
   for (const k of await listarTudo(env, "")) {
     const pre = k.name.split(":")[0];
-    if (pre === "bkp" || pre === "ver" || pre === "iakey" || pre === "iaq") continue;   // a chave da IA nunca sai do servidor
+    if (pre === "bkp" || pre === "ver" || pre === "iakey" || pre === "iaq" || pre === "img") continue;   // fotos ficam fora do backup em texto (pesadas)   // a chave da IA nunca sai do servidor
     if (!comInternos && (pre === "sub" || pre === "adm")) continue;   // inscrições de notificação: não vão para fora
     const v = await env.SUBS.get(k.name);
     let val = v; try { val = JSON.parse(v); } catch (e) {}
@@ -479,6 +484,16 @@ async function api(req, env, url) {
     return json({ ok: true, total: lista.length });
   }
 
+
+  // foto do laudo: só quem tem o link do paciente
+  const mImg = p.match(/^\/api\/img\/([a-z0-9]+)\/([a-z0-9]{12})$/);
+  if (mImg && req.method === "GET") {
+    if (!ID_RE.test(mImg[1])) return json({ erro: "não encontrado" }, 404);
+    const { value, metadata } = await env.SUBS.getWithMetadata(`img:${mImg[1]}:${mImg[2]}`);
+    if (!value) return new Response("não encontrado", { status: 404 });
+    const bin = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+    return new Response(bin, { headers: { "content-type": (metadata && metadata.t) || "image/jpeg", "cache-control": "private, max-age=86400" } });
+  }
 
   // ----- Assistente (IA) do Premium -----
   const mIa = p.match(/^\/api\/ia\/([a-z0-9]+)$/);
@@ -669,11 +684,58 @@ async function api(req, env, url) {
         if (!av) return json({ erro: "não encontrei a data da avaliação no PDF" }, 400);
         lista = lista.filter((x) => !(x.data === av.data && x.tipo === av.tipo));
         lista.push(av);
-      } else lista = lista.filter((x) => x.id !== b.aid);
+      } else {
+        const sai = lista.find((x) => x.id === b.aid);
+        if (sai && sai.img) await env.SUBS.delete(`img:${b.id}:${sai.img}`);
+        lista = lista.filter((x) => x.id !== b.aid);
+      }
       pac.avaliacoes = lista.sort((x, y) => x.data.localeCompare(y.data)).slice(-40);
       pac.atualizado = Date.now();
       await salvarPac(env, pac);
       return json({ ok: true, paciente: pac });
+    }
+    if (p === "/api/admin/imagem") {   // foto do laudo (já reduzida no aparelho)
+      if (!ID_RE.test(b.pid || "")) return json({ erro: "paciente inválido" }, 400);
+      const m = String(b.dados || "").match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+      if (!m) return json({ erro: "imagem inválida" }, 400);
+      if (m[2].length > 3_000_000) return json({ erro: "imagem muito grande" }, 413);
+      const id = novoId();
+      await env.SUBS.put(`img:${b.pid}:${id}`, m[2], { metadata: { t: m[1] } });
+      return json({ img: id });
+    }
+    if (p === "/api/admin/ler-avaliacao") {   // a IA lê a foto da bioimpedância e devolve os números para conferir
+      if (!ID_RE.test(b.pid || "") || !/^[a-z0-9]{12}$/.test(b.img || "")) return json({ erro: "dados inválidos" }, 400);
+      const { value: b64, metadata } = await env.SUBS.getWithMetadata(`img:${b.pid}:${b.img}`);
+      if (!b64) return json({ erro: "imagem não encontrada" }, 404);
+      const chaveIa = await env.SUBS.get("iakey"), cfg = await lerIaCfg(env);
+      if (!chaveIa) return json({ erro: "A leitura automática precisa da chave da IA no painel." }, 503);
+      const pedido = `Esta é a foto de um laudo de avaliação corporal (bioimpedância, InBody ou similar). Extraia os valores e responda SOMENTE com um JSON, sem texto antes ou depois, neste formato:
+{"data":"AAAA-MM-DD ou null","paciente":"nome ou null","peso":kg ou null,"altura":metros ou null,"res":{${AV_LER.map(([k]) => `"${k}":número ou null`).join(",")}}}
+Significados: ${AV_LER.map(([k, n, u]) => `${k} = ${n}${u ? " (" + u + ")" : ""}`).join("; ")}.
+Regras: use ponto como separador decimal; altura em metros (ex.: 1.75); se um valor não aparecer na foto, use null — nunca invente nem calcule; data no formato AAAA-MM-DD.`;
+      let d;
+      try {
+        const r = await fetch("https://api.anthropic.com/v1/messages", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-api-key": chaveIa, "anthropic-version": "2023-06-01" },
+          body: JSON.stringify({ model: cfg.modelo, max_tokens: 800, messages: [{ role: "user", content: [
+            { type: "image", source: { type: "base64", media_type: (metadata && metadata.t) || "image/jpeg", data: b64 } },
+            { type: "text", text: pedido }] }] }),
+        });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          console.log("ler-avaliacao", r.status, JSON.stringify(d).slice(0, 300));
+          const semCredito = /credit|billing/i.test(JSON.stringify(d));
+          return json({ erro: semCredito ? "A conta da IA está sem crédito. Coloque saldo no Console da Anthropic ou preencha os números à mão." : "A IA não conseguiu ler agora. Preencha à mão ou tente de novo." }, 502);
+        }
+      } catch (e) { return json({ erro: "Sem conexão com a IA agora. Preencha à mão ou tente de novo." }, 502); }
+      const texto = (d.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+      let o; try { o = JSON.parse(texto.slice(texto.indexOf("{"), texto.lastIndexOf("}") + 1)); } catch (e) { return json({ erro: "Não entendi a resposta da IA. Preencha à mão." }, 502); }
+      const num = (v) => { const n = typeof v === "string" ? parseFloat(v.replace(",", ".")) : v; return typeof n === "number" && isFinite(n) && n >= 0 ? n : null; };
+      const res = AV_LER.map(([k, n, u]) => ({ k, n, u, v: num(o.res && o.res[k]) })).filter((x) => x.v != null);
+      let altura = num(o.altura); if (altura && altura > 3) altura = Math.round(altura) / 100;
+      return json({ avaliacao: { data: /^\d{4}-\d{2}-\d{2}$/.test(o.data || "") ? o.data : null, paciente: typeof o.paciente === "string" ? o.paciente.slice(0, 80) : null,
+        tipo: "bio", peso: num(o.peso), altura, circ: [], dobras: [], res, img: b.img } });
     }
     if (p === "/api/admin/bios") {
       if (req.method === "POST") {   // marcar resultado como comentado
