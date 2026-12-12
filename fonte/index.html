@@ -533,6 +533,7 @@
   .ag-linha button.ag-vago:hover,.ag-linha button.ag-vago:focus-visible{background:rgba(201,167,82,.12)}
   .ag-ev{position:absolute;left:48px;right:2px;border-radius:10px;padding:4px 8px;font-size:13px;line-height:1.25;overflow:hidden;cursor:pointer;border:0;text-align:left;color:#fff;box-shadow:0 1px 0 rgba(0,0,0,.08)}
   .ag-ev b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ag-ev.curto{display:flex;align-items:center;gap:6px;white-space:nowrap;padding-top:2px;padding-bottom:2px}.ag-ev.curto b{flex:none;max-width:60%}.ag-ev.curto span{overflow:hidden;text-overflow:ellipsis;opacity:.9}
   .ag-ev.c-cinza{background:#8f958b}.ag-ev.c-amarelo{background:#f0c93d;color:#2a2410}.ag-ev.c-verde{background:#2f7d32}
   .ag-ev.c-feito{background:#1f3d1c}.ag-ev.c-pessoal{background:#3f74c9;color:#fff}
   .ag-ev.c-verde::after,.ag-ev.c-feito::after{content:"✓";position:absolute;right:6px;top:4px;font-weight:700}
@@ -560,8 +561,31 @@
   .ag-chips button.ativa{background:var(--verde);border-color:var(--verde);color:#f4efe7}
 
 
-  .sec-bloco{border-top:1px solid var(--linha);padding-top:12px;margin-top:12px}
-  .sec-bloco h3{margin:0 0 8px;font:700 16px "Bricolage Grotesque",sans-serif;color:var(--verde)}
+  .sec-topo{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+  .sec-topo h2{margin:0;font-size:26px}
+  .sec-bloco{border-radius:18px;padding:16px 16px 14px;margin-top:14px;border:1px solid var(--linha);border-left:6px solid var(--c,#2f7d32);background:var(--f,#f6faf3)}
+  .sec-c1{--c:#d4a72c;--f:#fff9e8}.sec-c2{--c:#3f74c9;--f:#f1f5fd}.sec-c3{--c:#2f7d32;--f:#f3f8f1}
+  .sec-bloco h3{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:700 21px "Bricolage Grotesque",sans-serif;color:var(--verde)}
+  .sec-ic{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--c);font-size:19px;flex:none}
+  .sec-cont{margin-left:auto;font-size:13px;font-weight:700;background:var(--c);color:#fff;border-radius:999px;padding:3px 10px}
+  .sec-cont:empty{display:none}
+  .sec-c3 textarea{background:#fff;font-size:16px;min-height:180px}
+  /* busca na agenda */
+  .ag-busca{margin:10px 0 4px}.ag-busca input{width:100%}
+  .ag-busca-res{border:1px solid var(--linha);border-radius:14px;background:#fff;padding:10px 12px;margin:6px 0 10px;max-height:60vh;overflow:auto}
+  .ag-busca-res h4{margin:10px 0 4px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--suave)}
+  .ag-br-item{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:8px 4px;border-bottom:1px solid var(--linha);cursor:pointer;font:inherit;color:inherit}
+  .ag-br-item:hover,.ag-br-item:focus-visible{background:#f6f2e8}
+  .ag-br-item i{width:10px;height:10px;border-radius:50%;flex:none}
+  .ag-br-item small{color:var(--suave);margin-left:auto;white-space:nowrap}
+  /* tela cheia */
+  .ag-cheia-btn{padding:8px 12px}
+  body.ag-cheia{overflow:hidden}
+  body.ag-cheia #pn-agenda{position:fixed!important;inset:0;z-index:60;margin:0!important;max-height:none!important;border-radius:0;overflow:auto;padding:18px clamp(14px,3vw,40px);display:block!important}
+  body.ag-cheia #pn-agenda .ag-voltar{display:none}
+  body.ag-cheia .ag-cheia-btn{background:var(--verde);color:#fff}
+  /* divisor ajustável */
+  .ag-divisor{display:none}
   .sec-conf{border:1px solid var(--linha);border-radius:14px;padding:10px 12px;margin-bottom:8px;background:#fff}
   .sec-conf.ok{border-color:#2f7d32;background:#f1f8f0}.sec-conf.sem{border-color:#e0794a;background:#fff4ee}
   .sec-msg{background:#f3eee2;border-radius:10px;padding:8px 10px;margin:6px 0;font-size:14px;white-space:pre-wrap}
@@ -576,11 +600,17 @@
   body.modo-sec .leg-pessoal::after{content:" (Compromisso Dr. Matheus)"}
   /* Recepção (Val): só a agenda */
   body.modo-sec .ag-voltar,body.modo-sec #ag-google,body.modo-sec #ag-cfg-box,body.modo-sec #ag-m-ficha{display:none!important}
-  body.modo-sec main{max-width:1500px}
+  body.modo-sec main{max-width:1600px}
+  .selo-val{display:inline-block;margin-top:8px;background:var(--ouro);color:var(--verde);font:700 13px "Bricolage Grotesque",sans-serif;letter-spacing:.08em;text-transform:uppercase;padding:5px 14px;border-radius:999px}
   /* Painel em tela grande: 1/3 agenda + 2/3 pacientes */
   @media (min-width: 1000px){
     body.pn-largo main{max-width:1500px}
-    body.pn-largo #pn-home.dupla{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:18px;align-items:start}
+    body.pn-largo #pn-home.dupla{display:grid;grid-template-columns:minmax(280px,var(--ag-larg,33.3%)) 14px minmax(0,1fr);gap:4px;align-items:start}
+    body.pn-largo #pn-home.dupla > #pn-lista,body.pn-largo #pn-home.dupla > #pn-sec{order:1}
+    body.pn-largo #pn-home.dupla .ag-divisor{display:flex;order:0;align-self:stretch;justify-content:center;cursor:col-resize;position:sticky;top:10px;height:calc(100vh - 20px);touch-action:none;outline:none}
+    body.pn-largo #pn-home.dupla .ag-divisor span{width:5px;border-radius:5px;background:var(--linha);transition:background .15s}
+    body.pn-largo #pn-home.dupla .ag-divisor:hover span,body.pn-largo #pn-home.dupla .ag-divisor:focus-visible span,body.ag-arrastando .ag-divisor span{background:var(--ouro)}
+    body.ag-arrastando{cursor:col-resize;user-select:none}
     body.pn-largo #pn-home.dupla #pn-agenda{order:-1;position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;margin:0}
     body.pn-largo #pn-home.dupla #pn-lista > .card,body.pn-largo #pn-home.dupla #pn-sec{margin-top:0}
     body.pn-largo #pn-home.dupla .ag-voltar,body.pn-largo #pn-home.dupla #ag-abrir{display:none}
@@ -757,12 +787,14 @@
       <button class="btn btn-leve ag-voltar" onclick="voltarLista()" style="padding:0">← Voltar para a lista</button>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px">
         <h2 style="margin:0">📅 Agenda</h2>
-        <button class="btn btn-ouro" id="ag-novo" type="button">+ Agendar</button>
+        <div style="display:flex;gap:6px;align-items:center"><button class="btn btn-leve ag-cheia-btn" id="ag-cheia" type="button" title="Ver agenda em tela cheia" aria-label="Ver agenda em tela cheia">⛶ <span>Tela cheia</span></button><button class="btn btn-ouro" id="ag-novo" type="button">+ Agendar</button></div>
       </div>
       <div class="ag-barra">
         <div class="ag-modos" role="tablist"><button type="button" data-ag-modo="dia" class="ativa">Dia</button><button type="button" data-ag-modo="semana">Semana</button><button type="button" data-ag-modo="mes">Mês</button></div>
         <div class="ag-nav"><button type="button" id="ag-ant" aria-label="Anterior">‹</button><button type="button" id="ag-hoje">Hoje</button><button type="button" id="ag-prox" aria-label="Próximo">›</button></div>
       </div>
+      <form class="ag-busca" id="ag-busca-form" role="search" autocomplete="off"><input id="ag-busca" class="campo" type="search" placeholder="🔍 Buscar paciente ou data (ex.: Ana · 14/12)" aria-label="Buscar paciente ou data na agenda"></form>
+      <div id="ag-busca-res" class="ag-busca-res oculto"></div>
       <b id="ag-titulo" style="display:block;margin:6px 0 2px;font-size:17px"></b>
       <p class="aviso" id="ag-google" style="margin:0 0 8px"></p>
       <div class="ag-leg"><span><i style="background:#8f958b"></i>Agendado</span><span><i style="background:#f0c93d"></i>A confirmar</span><span><i style="background:#2f7d32"></i>Confirmado</span><span><i style="background:#1f3d1c"></i>Realizado</span><span><i style="background:#3f74c9"></i><span class="leg-pessoal">Pessoal</span></span></div>
@@ -770,15 +802,16 @@
       <details class="av-det" id="ag-cfg-box" style="margin-top:16px"><summary>⚙️ Horários de atendimento e durações</summary><div id="ag-cfg"></div></details>
     </div>
     <div class="ag-fundo oculto" id="ag-modal" role="dialog" aria-modal="true" aria-labelledby="ag-m-tit"><div class="ag-folha" id="ag-folha"></div></div>
+    <div class="ag-divisor" id="ag-divisor" role="separator" aria-orientation="vertical" aria-label="Ajustar largura da agenda" tabindex="0" title="Arraste para ajustar a largura · duplo clique volta ao padrão"><span></span></div>
     <div class="card oculto" id="pn-sec">
-      <h2 style="margin:0 0 4px">Recepção</h2>
-      <section class="sec-bloco"><h3>📞 Confirmar hoje</h3><div id="sec-confirmar"><p class="aviso">Carregando…</p></div></section>
-      <section class="sec-bloco"><h3>⏰ Lembretes</h3>
+      <div class="sec-topo"><h2>👩‍💼 Recepção</h2><span class="aviso" id="sec-hoje"></span></div>
+      <section class="sec-bloco sec-c1"><h3><span class="sec-ic">📞</span>Confirmar hoje <span class="sec-cont" id="sec-cont-conf"></span></h3><div id="sec-confirmar"><p class="aviso">Carregando…</p></div></section>
+      <section class="sec-bloco sec-c2"><h3><span class="sec-ic">⏰</span>Lembretes <span class="sec-cont" id="sec-cont-lb"></span></h3>
         <div id="sec-lembretes"></div>
         <form id="sec-lb-form" class="sec-lb-form"><input id="sec-lb-texto" class="campo" maxlength="300" placeholder="O que lembrar (ex.: enviar protocolo da Ana)">
           <div style="display:flex;gap:8px"><input id="sec-lb-data" class="campo" type="date" style="flex:1"><input id="sec-lb-hora" class="campo" type="time" style="flex:1"><button class="btn btn-verde" type="submit">Adicionar</button></div></form>
       </section>
-      <section class="sec-bloco"><h3>📝 Anotações gerais</h3><textarea id="sec-notas" class="campo" rows="8" maxlength="5000" placeholder="Escreva aqui o que precisar…"></textarea><p class="aviso" id="sec-notas-st" style="margin:4px 0 0"></p></section>
+      <section class="sec-bloco sec-c3"><h3><span class="sec-ic">📝</span>Anotações gerais</h3><textarea id="sec-notas" class="campo" rows="8" maxlength="5000" placeholder="Escreva aqui o que precisar…"></textarea><p class="aviso" id="sec-notas-st" style="margin:4px 0 0"></p></section>
     </div>
     </div>
     <div class="ag-fundo oculto" id="sec-alerta" role="alertdialog" aria-modal="true" aria-labelledby="sec-al-tit"><div class="sec-alerta-caixa" id="sec-alerta-caixa"></div></div>
@@ -2161,6 +2194,7 @@ async function apiAdmin(caminho, corpo){
 }
 const telaLarga = () => window.matchMedia("(min-width: 1000px)").matches;
 function mostrarPn(qual){
+  if (qual !== "pn-agenda" && document.body.classList.contains("ag-cheia")) alternarCheia(false);
   if (MODO_SEC){
     const dentro = qual === "pn-agenda";
     ["pn-login","pn-lista","pn-edicao","pn-fin","pn-agenda","pn-sec"].forEach(id => $(id).classList.toggle("oculto", dentro ? !(id === "pn-agenda" || id === "pn-sec") : id !== qual));
@@ -2192,6 +2226,7 @@ $("pn-form-login").onsubmit = async e => {
 };
 function abrirSec(){
   document.body.classList.add("modo-sec");
+  if (!document.querySelector(".selo-val")){ document.querySelector("header p").insertAdjacentHTML("afterend", `<span class="selo-val">👩‍💼 Painel da Val</span>`); document.querySelector("header p").textContent = "Recepção · agenda e confirmações"; }
   if (!lerJSON(CHAVE_ADMIN)){
     $("pn-login").querySelector("h2").textContent = "Agenda · Recepção";
     $("pn-login").querySelector(".aviso").textContent = "Entre com a senha da recepção.";
@@ -4229,7 +4264,7 @@ function desenharAgenda(){
   for (const e of ord){
     const top = (minDe(e.hora) - ini) * PX, alt = Math.max(22, e.dur * PX - 3);
     const larg = `calc((100% - 50px) / ${nc})`;
-    h += `<button type="button" class="ag-ev c-${estadoEv(e)}${e.pedeRemarcar ? " remarcar" : ""}" data-ev="${e.id}" style="top:${top + 1}px;height:${alt}px;left:calc(48px + ${larg} * ${e._c});width:calc(${larg} - 2px);right:auto">
+    h += `<button type="button" class="ag-ev c-${estadoEv(e)}${e.pedeRemarcar ? " remarcar" : ""}${alt < 40 ? " curto" : ""}" data-ev="${e.id}" style="top:${top + 1}px;height:${alt}px;left:calc(48px + ${larg} * ${e._c});width:calc(${larg} - 2px);right:auto">
       <b>${esc(tituloEv(e))}</b><span>${esc(e.hora)}–${hDe(minDe(e.hora) + e.dur)} · ${AG_NOMES[e.tipo]}${AG_ESTADO_TXT[estadoEv(e)] ? " · " + AG_ESTADO_TXT[estadoEv(e)] : ""}${e.modo === "online" ? " · online" : ""}${e.cal ? " · 🔬" : ""}${e.pedeRemarcar ? " · pediu remarcar" : ""}</span></button>`;
   }
   $("ag-corpo").innerHTML = h + `</div>`;
@@ -4408,6 +4443,70 @@ $("ag-ant").onclick = () => { ag.dia = ag.modo === "mes" ? moverMes(-1) : isoSom
 $("ag-prox").onclick = () => { ag.dia = ag.modo === "mes" ? moverMes(1) : isoSomar(ag.dia, ag.modo === "semana" ? 7 : 1); carregarAgenda(); };
 $("ag-hoje").onclick = () => { ag.dia = hojeISO(); carregarAgenda(); };
 
+/* ===== Agenda: tela cheia, divisor ajustável e busca (vale para o Dr. e para a Val) ===== */
+function alternarCheia(forcar){
+  const on = forcar === undefined ? !document.body.classList.contains("ag-cheia") : forcar;
+  document.body.classList.toggle("ag-cheia", on);
+  $("ag-cheia").querySelector("span").textContent = on ? "Sair da tela cheia" : "Tela cheia";
+  $("ag-cheia").setAttribute("aria-label", on ? "Sair da tela cheia" : "Ver agenda em tela cheia");
+}
+$("ag-cheia").onclick = () => alternarCheia();
+document.addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("ag-cheia") && $("ag-modal").classList.contains("oculto") && (!$("sec-alerta") || $("sec-alerta").classList.contains("oculto"))) alternarCheia(false); });
+const CHAVE_LARG = () => (MODO_SEC ? "mh-ag-larg-sec" : "mh-ag-larg");
+function aplicarLarg(pct){ pct = Math.max(22, Math.min(72, pct)); $("pn-home").style.setProperty("--ag-larg", pct + "%"); return pct; }
+try { const v = Number(localStorage.getItem(CHAVE_LARG())); if (v) aplicarLarg(v); } catch(e){}
+(function(){
+  const div = $("ag-divisor"); let ativo = false;
+  const mover = x => { const r = $("pn-home").getBoundingClientRect(); return aplicarLarg((x - r.left) / r.width * 100); };
+  const salvar = pct => { try { localStorage.setItem(CHAVE_LARG(), String(Math.round(pct * 10) / 10)); } catch(e){} };
+  let ult = 33.3;
+  div.addEventListener("pointerdown", e => { ativo = true; div.setPointerCapture(e.pointerId); document.body.classList.add("ag-arrastando"); e.preventDefault(); });
+  div.addEventListener("pointermove", e => { if (ativo) ult = mover(e.clientX); });
+  const fim = () => { if (!ativo) return; ativo = false; document.body.classList.remove("ag-arrastando"); salvar(ult); if (ag.modo === "semana") desenharAgenda(); };
+  div.addEventListener("pointerup", fim); div.addEventListener("pointercancel", fim);
+  div.addEventListener("dblclick", () => { ult = aplicarLarg(33.3); salvar(ult); });
+  div.addEventListener("keydown", e => { const atual = parseFloat(getComputedStyle($("pn-home")).getPropertyValue("--ag-larg")) || 33.3;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight"){ ult = aplicarLarg(atual + (e.key === "ArrowLeft" ? -3 : 3)); salvar(ult); e.preventDefault(); } });
+})();
+/* busca: datas vão direto para o dia; nomes listam consultas anteriores e próximas */
+let buscaTimer = null, buscaSeq = 0;
+function dataDaBusca(t){
+  t = t.trim().toLowerCase();
+  if (t === "hoje") return hojeISO(); if (t === "amanhã" || t === "amanha") return isoSomar(hojeISO(), 1);
+  let m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/); if (m) return t;
+  m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/); if (!m) return null;
+  const d = +m[1], mes = +m[2]; if (d < 1 || d > 31 || mes < 1 || mes > 12) return null;
+  let ano = m[3] ? +m[3] : null; if (ano && ano < 100) ano += 2000;
+  if (!ano){ const h = hojeISO(); ano = +h.slice(0, 4); const iso = `${ano}-${String(mes).padStart(2,"0")}-${String(d).padStart(2,"0")}`; if (iso < isoSomar(h, -120)) ano++; }
+  return `${ano}-${String(mes).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+}
+function irParaDia(iso){ ag.dia = iso; ag.modo = "dia"; fecharBusca(); carregarAgenda(); $("ag-titulo").scrollIntoView({ block: "nearest" }); }
+function fecharBusca(){ $("ag-busca-res").classList.add("oculto"); $("ag-busca-res").innerHTML = ""; }
+async function buscarAgenda(){
+  const t = $("ag-busca").value.trim(), seq = ++buscaSeq, res = $("ag-busca-res");
+  if (!t){ fecharBusca(); return; }
+  const iso = dataDaBusca(t);
+  if (iso){ res.classList.remove("oculto"); res.innerHTML = `<button type="button" class="ag-br-item" id="ag-br-dia">📅 Ir para <b>${new Date(iso + "T12:00:00").toLocaleDateString("pt-BR", { weekday:"long", day:"2-digit", month:"long", year:"numeric" })}</b></button>`; $("ag-br-dia").onclick = () => irParaDia(iso); return; }
+  if (t.length < 2){ fecharBusca(); return; }
+  res.classList.remove("oculto"); res.innerHTML = `<p class="aviso" style="margin:0">Buscando…</p>`;
+  let evs = [];
+  try { evs = (await apiAdmin("/api/admin/agenda?q=" + encodeURIComponent(t))).eventos || []; } catch(e){ if (seq === buscaSeq) res.innerHTML = `<p class="erro">Não consegui buscar.</p>`; return; }
+  if (seq !== buscaSeq) return;
+  if (!evs.length){ res.innerHTML = `<p class="aviso" style="margin:0">Nada encontrado para “${esc(t)}”.</p>`; return; }
+  const agora = Date.now(), fimMs = e => new Date(e.data + "T" + (e.hora || "00:00") + ":00").getTime() + (e.dur || 60) * 60000;
+  const prox = evs.filter(e => fimMs(e) >= agora).sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora));
+  const ant = evs.filter(e => fimMs(e) < agora).sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
+  const item = e => { const st = estadoEv(e), d = new Date(e.data + "T12:00:00");
+    return `<button type="button" class="ag-br-item" data-br="${e.id}"><i style="background:${AG_ESTADO_COR[st]}"></i><span><b>${esc(e.nome || e.titulo || "Compromisso")}</b><br><span class="aviso" style="font-size:13px">${AG_NOMES[e.tipo] || ""}${e.status === "realizado" ? " · realizado" : e.status === "confirmado" ? " · confirmado" : ""}</span></span><small>${d.toLocaleDateString("pt-BR", { weekday:"short", day:"2-digit", month:"2-digit", year:"2-digit" })}<br>${e.diaTodo ? "dia todo" : esc(e.hora)}</small></button>`; };
+  res.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><b>${evs.length} agendamento${evs.length > 1 ? "s" : ""}</b><button type="button" class="btn btn-leve" id="ag-br-fechar" style="padding:2px 8px" aria-label="Fechar busca">✕</button></div>
+    <h4>Próximos (${prox.length})</h4>${prox.length ? prox.map(item).join("") : `<p class="aviso" style="margin:2px 0">Nenhum agendamento futuro.</p>`}
+    <h4>Anteriores (${ant.length})</h4>${ant.length ? ant.map(item).join("") : `<p class="aviso" style="margin:2px 0">Nenhum anterior na agenda.</p>`}`;
+  $("ag-br-fechar").onclick = () => { $("ag-busca").value = ""; fecharBusca(); };
+  res.querySelectorAll("[data-br]").forEach(b => b.onclick = () => { const e = evs.find(x => x.id === b.dataset.br); irParaDia(e.data); });
+}
+$("ag-busca").addEventListener("input", () => { clearTimeout(buscaTimer); buscaTimer = setTimeout(buscarAgenda, 350); });
+$("ag-busca-form").onsubmit = e => { e.preventDefault(); clearTimeout(buscaTimer); const iso = dataDaBusca($("ag-busca").value); if (iso) irParaDia(iso); else buscarAgenda(); };
+
 /* ===================== Recepção: confirmações, lembretes, anotações e alertas ===================== */
 let secLembretes = [], secNotasTimer = null, secAudio = null;
 document.addEventListener("click", () => { if (MODO_SEC && !secAudio) { try { secAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} } }, { once: false });
@@ -4437,8 +4536,10 @@ function aConfirmar(){
 function desenharConfirmar(){
   if (!MODO_SEC) return;
   const lista = aConfirmar(), el = $("sec-confirmar");
-  if (!lista.length){ el.innerHTML = `<p class="aviso">Ninguém para confirmar hoje. 🎉</p>`; return; }
   const falta = lista.filter(e => e.status !== "confirmado").length;
+  $("sec-cont-conf").textContent = falta ? `${falta} pendente${falta > 1 ? "s" : ""}` : "";
+  $("sec-hoje").textContent = new Date().toLocaleDateString("pt-BR", { weekday:"long", day:"2-digit", month:"long" });
+  if (!lista.length){ el.innerHTML = `<p class="aviso">Ninguém para confirmar hoje. 🎉</p>`; return; }
   el.innerHTML = `<p class="aviso" style="margin:0 0 8px">${falta ? `${falta} de ${lista.length} ainda sem confirmação` : "Todos confirmados ✓"}</p>` + lista.map(e => `<div class="sec-conf ${e.status === "confirmado" ? "ok" : e.semResp ? "sem" : ""}">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${esc(e.nome || "Paciente")}</b><small class="aviso">${quandoDia(e.data)} · ${esc(e.hora)} · ${AG_NOMES[e.tipo]}</small></div>
     ${e.status === "confirmado" ? `<p style="margin:4px 0 0;color:#2f7d32;font-weight:700">✓ Confirmado</p>` :
@@ -4461,6 +4562,7 @@ async function carregarLembretes(){ try { secLembretes = (await apiAdmin("/api/s
 async function salvarLembretes(){ try { secLembretes = (await apiAdmin("/api/sec/lembretes", { lembretes: secLembretes })).lembretes; } catch(e){ alert("Não consegui salvar o lembrete."); } desenharLembretes(); }
 function desenharLembretes(){
   const agora = new Date(), el = $("sec-lembretes");
+  const abertos = secLembretes.filter(x => !x.feito).length; $("sec-cont-lb").textContent = abertos ? `${abertos} em aberto` : "";
   const ord = secLembretes.slice().sort((a, b) => (a.feito - b.feito) || (a.data + a.hora).localeCompare(b.data + b.hora));
   el.innerHTML = ord.length ? ord.map(x => { const atras = !x.feito && new Date(x.data + "T" + x.hora + ":00") <= agora;
     return `<div class="sec-lb ${x.feito ? "feito" : ""} ${atras ? "atrasado" : ""}" data-lb="${x.id}"><input type="checkbox" ${x.feito ? "checked" : ""} aria-label="Feito" data-lbok="${x.id}">
@@ -4523,7 +4625,7 @@ async function carregarRecados(){
   try {
     const r = await apiAdmin("/api/admin/recados", {});
     if (!r.recados.length){ box.innerHTML = ""; return; }
-    box.innerHTML = `<details class="av-det" ${r.naoLidos ? "open" : ""} style="margin-top:8px"><summary>📨 Recados da Val${r.naoLidos ? ` · <span style="color:#a4462b">${r.naoLidos} novo${r.naoLidos > 1 ? "s" : ""}</span>` : ""}</summary>
+    box.innerHTML = `<details class="av-det" ${r.naoLidos ? "open" : ""} style="margin-top:8px"><summary><span>📨 Recados da Val${r.naoLidos ? ` <span class="sec-cont" style="--c:#a4462b;margin-left:6px;font:700 13px 'Bricolage Grotesque',sans-serif">${r.naoLidos} novo${r.naoLidos > 1 ? "s" : ""}</span>` : ""}</span></summary>
       ${r.recados.slice(0, 20).map(x => `<div style="padding:8px 0;border-bottom:1px solid var(--linha);${x.lido ? "opacity:.6" : ""}">${x.tipo === "sem_resposta" ? "📵" : "📅"} <b>${x.tipo === "sem_resposta" ? "Sem resposta" : "Reagendado"}</b> · ${esc(x.texto)}<br><small class="aviso">${new Date(x.em).toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" })}</small></div>`).join("")}
       ${r.naoLidos ? `<button type="button" class="btn btn-leve" id="rec-lidos" style="margin-top:8px">Marcar todos como lidos</button>` : ""}</details>`;
     if ($("rec-lidos")) $("rec-lidos").onclick = async () => { await apiAdmin("/api/admin/recados", { lerTodos: true }); carregarRecados(); };

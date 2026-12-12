@@ -1,1 +1,1 @@
-Recepção: painel da Val com confirmações, lembretes com som, anotações e alerta das 17h. Recados da Val no seu painel. Compromissos pessoais em azul.
+Agenda: busca por paciente ou data, tela cheia e largura ajustável (arraste a barra entre agenda e painel). Painel da Val com seções em destaque.

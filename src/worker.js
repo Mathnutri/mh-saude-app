@@ -416,6 +416,13 @@ async function rotaAgenda(env, p, req, b, url) {
     const de = RX_DATA.test(url.searchParams.get("de") || "") ? url.searchParams.get("de") : partesBR(Date.now() - 7 * DIA).iso;
     const ate = RX_DATA.test(url.searchParams.get("ate") || "") ? url.searchParams.get("ate") : partesBR(Date.now() + 60 * DIA).iso;
     const lista = await lerAgenda(env);
+    const q = (url.searchParams.get("q") || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().slice(0, 60);
+    if (q.length >= 2) {   // busca por paciente/compromisso em toda a agenda guardada
+      const norm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const semPessoal = url.searchParams.get("sp") === "1";
+      const achados = lista.filter((e) => ativo(e) && !(semPessoal && (e.tipo === "pessoal" || e.tipo === "outro")) && ((" " + norm(e.nome)).includes(" " + q) || (" " + norm(e.titulo)).includes(" " + q)));
+      return json({ eventos: achados.slice(-300) });
+    }
     return json({ eventos: lista.filter((e) => fimEv(e) >= de && e.data <= ate), cfg: await lerAgCfg(env), google: await googleEstado(env) });
   }
   if (p !== "/api/admin/agenda") return null;
@@ -848,6 +855,7 @@ async function rotaSec(env, p, req, url) {
   }
   if (p === "/api/sec/agenda") {
     if (req.method === "GET") {
+      if (url.searchParams.get("q")) url.searchParams.set("sp", "1");   // na busca da recepção, compromissos pessoais nunca entram
       const r = await rotaAgenda(env, "/api/admin/agenda", req, {}, url); const d = await r.json();
       return json({ eventos: d.eventos.map(ocultarPessoal), cfg: d.cfg });
     }
