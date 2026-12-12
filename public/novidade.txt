@@ -1,1 +1,1 @@
-Correção na agenda
+Agenda: visão mensal e compromissos de dia inteiro (feriados, férias)

@@ -295,7 +295,7 @@ const AG_CFG_PADRAO = { dias: { 1: ["08:00", "19:00"], 2: ["08:00", "19:00"], 3:
 async function lerAgenda(env) { return (await env.SUBS.get("agenda", "json")) || []; }
 async function gravarAgenda(env, lista) {
   const limite = partesBR(Date.now() - 400 * DIA).iso;   // guarda ~13 meses de histórico
-  lista = lista.filter((e) => e.data >= limite).sort((a, c) => (a.data + a.hora).localeCompare(c.data + c.hora));
+  lista = lista.filter((e) => fimEv(e) >= limite).sort((a, c) => (a.data + a.hora).localeCompare(c.data + c.hora));
   await env.SUBS.put("agenda", JSON.stringify(lista));
   return lista;
 }
@@ -303,6 +303,8 @@ async function lerAgCfg(env) { const c = (await env.SUBS.get("agcfg", "json")) |
 const RX_DATA = /^\d{4}-\d{2}-\d{2}$/, RX_HORA = /^\d{2}:\d{2}$/;
 function limparEvento(e, cfg) {
   const tipo = AG_TIPOS[e && e.tipo] ? e.tipo : "encontro";
+  const diaTodo = !!(e && e.diaTodo) && (tipo === "pessoal" || tipo === "outro");
+  if (diaTodo && e && !RX_HORA.test(e.hora || "")) e = { ...e, hora: "00:00" };
   if (!RX_DATA.test((e && e.data) || "") || !RX_HORA.test((e && e.hora) || "")) return null;
   const dur = Number(e.dur);
   return {
@@ -317,12 +319,15 @@ function limparEvento(e, cfg) {
     bioId: tipo === "bio" && /^[a-z0-9]{4,12}$/.test(e.bioId || "") ? e.bioId : (tipo === "bio" ? Math.random().toString(36).slice(2, 10) : undefined),
     bioTipo: tipo === "bio" ? (e.bioTipo === "avulsa" ? "avulsa" : "bonus") : undefined,
     origem: ["app", "google", "dietbox"].includes(e.origem) ? e.origem : "app",
+    diaTodo: diaTodo || undefined,
+    ate: diaTodo ? (RX_DATA.test(e.ate || "") && e.ate >= e.data && diasEntreISO(e.data, e.ate) <= 90 ? e.ate : e.data) : undefined,
     gid: typeof e.gid === "string" ? e.gid.slice(0, 200) : undefined,
     atualizado: Date.now(),
   };
 }
 const minutosDe = (h) => { const [a, b] = String(h || "0:0").split(":").map(Number); return a * 60 + (b || 0); };
 const ativo = (e) => e.status !== "cancelado" && e.status !== "faltou";
+const fimEv = (e) => (e.diaTodo ? e.ate || e.data : e.data);
 const ehConsulta = (e) => e.tipo === "primeira" || e.tipo === "encontro";
 // muda o retorno na ficha com as mesmas regras do painel (confirmação antiga deixa de valer; retorno que já passou conta como realizado)
 function definirRetorno(pac, data, hora, cal) {
@@ -399,14 +404,15 @@ async function fichaParaAgenda(env, pac, atual) {
 }
 function conflitos(lista, ev) {
   const ini = (e) => Date.parse(e.data + "T" + e.hora + ":00Z"), fim = (e) => ini(e) + e.dur * 60000;
-  return lista.filter((e) => e.id !== ev.id && ativo(e) && e.data === ev.data && ini(e) < fim(ev) && ini(ev) < fim(e)).map((e) => `${e.hora} ${e.nome || e.titulo || "compromisso"}`);
+  if (ev.diaTodo) return [];
+  return lista.filter((e) => e.id !== ev.id && ativo(e) && !e.diaTodo && e.data === ev.data && ini(e) < fim(ev) && ini(ev) < fim(e)).map((e) => `${e.hora} ${e.nome || e.titulo || "compromisso"}`);
 }
 async function rotaAgenda(env, p, req, b, url) {
   if (p === "/api/admin/agenda" && req.method === "GET") {
     const de = RX_DATA.test(url.searchParams.get("de") || "") ? url.searchParams.get("de") : partesBR(Date.now() - 7 * DIA).iso;
     const ate = RX_DATA.test(url.searchParams.get("ate") || "") ? url.searchParams.get("ate") : partesBR(Date.now() + 60 * DIA).iso;
     const lista = await lerAgenda(env);
-    return json({ eventos: lista.filter((e) => e.data >= de && e.data <= ate), cfg: await lerAgCfg(env), google: await googleEstado(env) });
+    return json({ eventos: lista.filter((e) => fimEv(e) >= de && e.data <= ate), cfg: await lerAgCfg(env), google: await googleEstado(env) });
   }
   if (p !== "/api/admin/agenda") return null;
   const cfg = await lerAgCfg(env);
@@ -498,6 +504,7 @@ function googleCorpo(ev, cfg) {
     extendedProperties: { private: { mhId: ev.id } },
   };
   if ((ev.tipo === "primeira" || ev.tipo === "encontro" || ev.tipo === "bio") && ev.modo !== "online" && cfg.local) corpo.location = cfg.local;
+  if (ev.diaTodo) { const fimD = new Date(Date.parse((ev.ate || ev.data) + "T12:00:00Z") + DIA).toISOString().slice(0, 10); corpo.start = { date: ev.data }; corpo.end = { date: fimD }; }
   if (ev.origem === "google") { delete corpo.description; delete corpo.extendedProperties; if (!ev.pid) corpo.summary = ev.titulo || "Compromisso"; }
   return corpo;
 }
@@ -540,8 +547,16 @@ export async function googlePuxar(env, agora = Date.now()) {
   const cfg = await lerAgCfg(env), pidsMexidos = new Set(), vistosGoogle = new Set(), vistosNossos = new Set();
   const local = (dt) => { const pz = partesBR(Date.parse(dt)); return { data: pz.iso, hora: String(pz.h).padStart(2, "0") + ":" + String(pz.min).padStart(2, "0") }; };
   for (const g of itens) {
-    if (g.status === "cancelled" || !g.start || !g.start.dateTime || !g.end || !g.end.dateTime) continue;   // dia inteiro fica de fora
-    const ini = local(g.start.dateTime), dur = Math.max(5, Math.round((Date.parse(g.end.dateTime) - Date.parse(g.start.dateTime)) / 60000));
+    if (g.status === "cancelled" || !g.start || !g.end) continue;
+    let ini, dur, diaTodo = false, ateD;
+    if (g.start.date) {   // dia inteiro (o fim do Google é o dia seguinte)
+      diaTodo = true; ini = { data: g.start.date, hora: "00:00" }; dur = 1440;
+      ateD = new Date(Date.parse(g.end.date + "T12:00:00Z") - DIA).toISOString().slice(0, 10); if (ateD < ini.data) ateD = ini.data;
+    } else {
+      if (!g.start.dateTime || !g.end.dateTime) continue;
+      ini = local(g.start.dateTime); dur = Math.max(5, Math.round((Date.parse(g.end.dateTime) - Date.parse(g.start.dateTime)) / 60000));
+      if (dur > 1440) { const f = local(g.end.dateTime); diaTodo = true; ateD = f.hora === "00:00" ? new Date(Date.parse(f.data + "T12:00:00Z") - DIA).toISOString().slice(0, 10) : f.data; ini = { data: ini.data, hora: "00:00" }; dur = 1440; }
+    }
     const mhId = g.extendedProperties && g.extendedProperties.private && g.extendedProperties.private.mhId;
     if (mhId) {   // criado pelo app: se você mudou o horário no Google, a agenda (e a ficha) acompanham
       vistosNossos.add(mhId);
@@ -557,15 +572,15 @@ export async function googlePuxar(env, agora = Date.now()) {
     }
     vistosGoogle.add(g.id);
     // mesmo horário de um agendamento que já está no app (ex.: o que o Dietbox mandou para o Google): não duplica
-    if (lista.some((e) => e.origem !== "google" && e.data === ini.data && e.hora === ini.hora && ativo(e))) continue;
+    if (!diaTodo && lista.some((e) => e.origem !== "google" && !e.diaTodo && e.data === ini.data && e.hora === ini.hora && ativo(e))) continue;
     const e = lista.find((x) => x.origem === "google" && x.gid === g.id);
     const tit = txt(g.summary || "Compromisso", 80);
-    if (!e) { const n = limparEvento({ data: ini.data, hora: ini.hora, dur, tipo: "pessoal", titulo: tit, origem: "google", gid: g.id }, cfg); lista.push(n); mudou = true; }
-    else if (e.data !== ini.data || e.hora !== ini.hora || e.dur !== dur || e.titulo !== tit || !ativo(e)) { Object.assign(e, { data: ini.data, hora: ini.hora, dur, titulo: tit, status: "agendado", atualizado: Date.now() }); mudou = true; }
+    if (!e) { const n = limparEvento({ data: ini.data, hora: ini.hora, dur, tipo: "pessoal", titulo: tit, origem: "google", gid: g.id, diaTodo, ate: ateD }, cfg); lista.push(n); mudou = true; }
+    else if (e.data !== ini.data || e.hora !== ini.hora || e.dur !== dur || e.titulo !== tit || !ativo(e) || !!e.diaTodo !== diaTodo || (diaTodo && e.ate !== ateD)) { Object.assign(e, { data: ini.data, hora: ini.hora, dur, titulo: tit, status: "agendado", diaTodo: diaTodo || undefined, ate: diaTodo ? ateD : undefined, atualizado: Date.now() }); mudou = true; }
   }
   // apagados no Google
   for (const e of lista) {
-    if (e.data < de || e.data > ate || !ativo(e)) continue;
+    if (fimEv(e) < de || e.data > ate || !ativo(e)) continue;
     if (e.origem === "google" && !vistosGoogle.has(e.gid)) { e.status = "cancelado"; mudou = true; }
     else if (e.origem !== "google" && e.gid && !vistosNossos.has(e.id) && e.status !== "realizado") { e.status = "cancelado"; e.atualizado = Date.now(); mudou = true; if (e.pid) pidsMexidos.add(e.pid); }
   }
