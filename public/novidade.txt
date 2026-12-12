@@ -1,1 +1,1 @@
-Agenda: horário de término editável e cores por confirmação (cinza, amarelo, verde)
+Painel no computador: agenda no primeiro terço da tela e pacientes ao lado
