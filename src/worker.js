@@ -513,7 +513,7 @@ const G_VOLTA = "https://app.nutrimatheushenrique.com.br/api/google/callback";
 const G_API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 async function googleEstado(env) {
   const t = await env.SUBS.get("gcal:token", "json");
-  return { configurado: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), conectado: !!(t && t.refresh), ultima: (await env.SUBS.get("gcal:ultima")) || null };
+  return { configurado: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET), conectado: !!(t && t.refresh), ultima: (await env.SUBS.get("gcal:ultima")) || null, erro: (await env.SUBS.get("gcal:erro")) || null };
 }
 async function googleAcesso(env) {
   const t = await env.SUBS.get("gcal:token", "json");
@@ -565,7 +565,7 @@ async function googleApagar(env, ev) {
 }
 // a cada 15 min: traz o que foi marcado/mudado direto no Google (de ontem até 120 dias)
 export async function googlePuxar(env, agora = Date.now()) {
-  const tk = await googleAcesso(env); if (!tk) return 0;
+  const tk = await googleAcesso(env); if (!tk) { if (await env.SUBS.get("gcal:token")) await env.SUBS.put("gcal:erro", "O Google recusou o acesso — toque em Reconectar."); return 0; }
   const de = partesBR(agora - DIA).iso, ate = partesBR(agora + 120 * DIA).iso;
   const itens = []; let pagina = "";
   for (let i = 0; i < 10; i++) {
@@ -573,7 +573,7 @@ export async function googlePuxar(env, agora = Date.now()) {
     if (pagina) q.set("pageToken", pagina);
     const r = await fetch(`${G_API}?${q}`, { headers: { authorization: "Bearer " + tk } });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { console.log("google listar", r.status, JSON.stringify(d).slice(0, 200)); return 0; }
+    if (!r.ok) { console.log("google listar", r.status, JSON.stringify(d).slice(0, 200)); await env.SUBS.put("gcal:erro", `O Google não liberou a leitura (erro ${r.status}).`); return 0; }
     itens.push(...(d.items || [])); pagina = d.nextPageToken || "";
     if (!pagina) break;
   }
@@ -624,7 +624,7 @@ export async function googlePuxar(env, agora = Date.now()) {
     lista = await gravarAgenda(env, lista);
     for (const pid of pidsMexidos) await agendaParaFicha(env, lista, pid, null);
   }
-  await env.SUBS.put("gcal:ultima", String(Date.now()));
+  await env.SUBS.put("gcal:ultima", String(Date.now())); await env.SUBS.delete("gcal:erro");
   return itens.length;
 }
 async function rotaGoogle(env, p, req, url, ehAdmin) {

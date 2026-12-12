@@ -1066,7 +1066,7 @@
 
 <script>
 /* Atualização automática: ao voltar para o app, confere se há versão nova */
-const APP_VERSAO = "20261211225647";
+const APP_VERSAO = "20261211231515";
 const MODO_SEC = /^\/secretaria\/?$/.test(location.pathname);   // agenda da recepção (Val)
 const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname) || MODO_SEC;
 (function(){ const m = location.hash.match(/^#p=([a-z0-9]{12})$/); if (m) location.replace("/p/" + m[1]); })();
@@ -4463,7 +4463,8 @@ function desenharGoogle(){
   const g = ag.google || {}, el = $("ag-google");
   if (g.conectado){
     const ult = g.ultima ? new Date(Number(g.ultima)).toLocaleTimeString("pt-BR", { hour:"2-digit", minute:"2-digit" }) : "";
-    el.innerHTML = `🔄 Sincronizada com o seu Google Agenda${ult ? ` · última leitura ${ult}` : ""} · <button type="button" class="btn btn-leve" id="ag-g-sync" style="padding:0;font-size:13px">sincronizar agora</button>`;
+    el.innerHTML = (g.erro ? `<span style="color:#a4462b">⚠️ Google Agenda: ${esc(g.erro)}</span> <button type="button" class="btn btn-leve" id="ag-g-recon" style="padding:0;font-size:13px">Reconectar</button> · ` : `🔄 Sincronizada com o seu Google Agenda${ult ? ` · última leitura ${ult}` : ""} · `) + `<button type="button" class="btn btn-leve" id="ag-g-sync" style="padding:0;font-size:13px">sincronizar agora</button>`;
+    if ($("ag-g-recon")) $("ag-g-recon").onclick = async () => { try { const r = await apiAdmin("/api/admin/google/conectar", {}); location.href = r.url; } catch(e){} };
     $("ag-g-sync").onclick = async () => { $("ag-g-sync").textContent = "sincronizando…"; try { const r = await apiAdmin("/api/admin/google/sincronizar", {}); ag.google = r; } catch(e){} carregarAgenda(true); };
   } else if (g.configurado){
     el.innerHTML = `<button type="button" class="btn btn-leve" id="ag-g-con" style="padding:0">🔗 Conectar ao Google Agenda</button>`;
