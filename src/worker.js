@@ -353,8 +353,11 @@ async function agendaParaFicha(env, lista, pid, alterado) {
   const prox = lista.filter((e) => e.pid === pid && ehConsulta(e) && ativo(e) && e.status !== "realizado" && aindaVem(e))[0];
   if (prox) mudou = definirRetorno(pac, prox.data, prox.hora, prox.cal) || mudou;
   else if (alterado && ehConsulta(alterado) && pac.retorno === alterado.data && (alterado.status === "cancelado" || alterado._movido)) mudou = definirRetorno(pac, null, null, false) || mudou;
-  // encontros marcados como realizados
-  for (const e of lista) if (e.pid === pid && ehConsulta(e) && e.status === "realizado" && !(pac.realizados || []).includes(e.data)) {
+  // só o encontro que acabou de ser marcado como realizado entra no pacote atual
+  // (e nunca uma data que já conta num pacote anterior, guardado no histórico)
+  const e = alterado;
+  const jaNoHistorico = (d) => (pac.historico || []).some((h) => (h.realizados || []).includes(d));
+  if (e && e.pid === pid && ehConsulta(e) && e.status === "realizado" && !e._jaEra && !(pac.realizados || []).includes(e.data) && !jaNoHistorico(e.data)) {
     pac.realizados = [...new Set([...(pac.realizados || []), e.data])].sort().slice(-30); mudou = true;
     if (e.cal && !(pac.calDatas || []).includes(e.data)) pac.calDatas = [...new Set([...(pac.calDatas || []), e.data])].sort().slice(-20);
   }
@@ -436,7 +439,7 @@ async function rotaAgenda(env, p, req, b, url) {
     const movido = ev._movido; delete ev._movido;
     lista = await gravarAgenda(env, lista);
     if (antigo && antigo.pid && antigo.pid !== ev.pid) await agendaParaFicha(env, lista, antigo.pid, { ...antigo, status: "cancelado" });
-    await agendaParaFicha(env, lista, ev.pid, { ...ev, _movido: movido });
+    await agendaParaFicha(env, lista, ev.pid, { ...ev, _movido: movido, _jaEra: !!(antigo && antigo.status === "realizado") });
     let gErro = null; try { await googleEnviar(env, ev, lista); } catch (x) { gErro = x && x.message; }
     return json({ ok: true, evento: ev, conflitos: aviso, gErro });
   }

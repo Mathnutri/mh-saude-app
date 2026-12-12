@@ -1,1 +1,1 @@
-Ajustes na agenda
+Agenda: realizado não conta duas vezes no pacote
