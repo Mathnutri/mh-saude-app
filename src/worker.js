@@ -28,6 +28,29 @@ function listaNatural(a) {
 }
 // App Premium: Start (ou "A definir") com as funções do app Premium liberadas; o pacote continua o do plano
 const temApp = (pac) => !!pac && (pac.plano === "premium" || !!pac.appPremium);
+/* dados cadastrais (CPF etc.): só o painel vê; a recepção só cadastra */
+function cpfValido(c) {
+  if (!/^\d{11}$/.test(c) || /^(\d)\1{10}$/.test(c)) return false;
+  for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); if (((s * 10) % 11) % 10 !== +c[n]) return false; }
+  return true;
+}
+function limparCadastro(c) {
+  if (!c || typeof c !== "object") return null;
+  const cpf = String(c.cpf || "").replace(/\D/g, "").slice(0, 11);
+  const r = {
+    cpf: cpf.length === 11 ? cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4") : "",
+    nasc: /^\d{4}-\d{2}-\d{2}$/.test(c.nasc || "") ? c.nasc : "",
+    sexo: ["F", "M", "O"].includes(c.sexo) ? c.sexo : "",
+    profissao: txt(c.profissao, 60).trim(),
+    origem: txt(c.origem, 80).trim(),
+    patologia: txt(c.patologia, 300).trim(),
+    tel: txt(c.tel, 20).replace(/[^\d()+\- ]/g, "").trim(),
+    email: txt(c.email, 80).trim(),
+    porVal: !!c.porVal, novoVal: !!c.novoVal,
+    em: Number(c.em) || null, fonte: txt(c.fonte, 20),
+  };
+  return Object.entries(r).some(([k, v]) => v && !["porVal", "novoVal", "em", "fonte"].includes(k)) || r.porVal ? r : null;
+}
 function limparPaciente(b) {
   const plano = ["start", "intermediario", "premium", "adefinir"].includes(b.plano) ? b.plano : "start";
   const app = plano === "premium" || (plano !== "intermediario" && !!b.appPremium);
@@ -67,6 +90,7 @@ function limparPaciente(b) {
     // consultas de cortesia por indicação, somadas ao acompanhamento atual
     bonus: (Array.isArray(b.bonus) ? b.bonus : []).slice(0, 10).map((x) => ({ indicado: txt(x && x.indicado, 40).trim(), data: /^\d{4}-\d{2}-\d{2}$/.test(x && x.data || "") ? x.data : partesBR(Date.now()).iso })),
     realizados: [...new Set((Array.isArray(b.realizados) ? b.realizados : []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "")))].sort().slice(-30),
+    cadastro: limparCadastro(b.cadastro),
   };
 }
 // avaliação física lida do PDF no painel
@@ -170,7 +194,7 @@ function limparInjetaveis(lista) {
   })).filter((x) => x.ativo);
 }
 function semFinanceiro(pac) {
-  const { valor, pagoEm, forma, parcelas, pagamentos, injetaveis, avulsos, ...resto } = pac;
+  const { valor, pagoEm, forma, parcelas, pagamentos, injetaveis, avulsos, cadastro, cadastradoPor, ...resto } = pac;
   return { ...resto, historico: (pac.historico || []).map(({ valor, pagoEm, forma, parcelas, pagamentos, ...h }) => h) };
 }
 function limparHistorico(lista, antigo) {
@@ -215,7 +239,7 @@ function limparProtocolos(lista) {
 // cadastros anteriores a este recurso: a 1ª consulta é a data do cadastro
 const realizadosDe = (pac) => Array.isArray(pac.realizados) ? pac.realizados : pac.criado ? [partesBR(pac.criado).iso] : [];
 const totalEncontros = (pac) => realizadosDe(pac).length + (pac.historico || []).reduce((a, h) => a + (h.realizados || []).length, 0);
-const metaPac = (pac) => ({ nome: pac.nome, plano: pac.plano, retorno: pac.retorno, hora: pac.hora || null, conf: pac.confirmacao ? pac.confirmacao.resposta : null,
+const metaPac = (pac) => ({ nv: pac.cadastro && pac.cadastro.novoVal ? 1 : 0, nome: pac.nome, plano: pac.plano, retorno: pac.retorno, hora: pac.hora || null, conf: pac.confirmacao ? pac.confirmacao.resposta : null,
   ap: !!pac.appPremium, pc: !!pac.parceiro, ia: !!pac.ia, uc: pac.ultimoCheckin || null, nck: pac.totalCheckins || 0, criado: pac.criado || null, temPlano: !!(pac.cardapio && pac.cardapio.linhas), lr: pac.lembretes || null, cal: !!pac.calorimetria,
   bio: (pac.bios || []).filter((x) => !x.com).slice(0, 4).map((x) => ({ i: x.id, d: x.data, h: x.hora, t: x.tipo === "avulsa" ? "a" : "b" })),
   inj: (pac.injetaveis || []).flatMap((x) => (x.aplic || []).filter((a) => !a.feita).map((a) => ({ c: a.consulta || 0, d: a.data || "", a: (x.ativo || "").slice(0, 24) }))).slice(0, 6),
@@ -790,7 +814,7 @@ async function novoRecado(env, r) {
   const lista = (await env.SUBS.get("recados", "json")) || [];
   lista.unshift({ id: novoId(), em: Date.now(), lido: false, ...r });
   await env.SUBS.put("recados", JSON.stringify(lista.slice(0, 200)));
-  await avisarDr(env, r.tipo === "sem_resposta" ? "📨 Recepção: paciente sem resposta" : "📨 Recepção: paciente reagendado", r.texto);
+  await avisarDr(env, r.tipo === "sem_resposta" ? "📨 Recepção: paciente sem resposta" : r.tipo === "novo_paciente" ? "📨 Recepção: paciente novo cadastrado" : "📨 Recepção: paciente reagendado", r.texto);
 }
 const diaUtilAnterior = (data) => { let d = Date.parse(data + "T12:00:00Z"); do { d -= DIA; } while ([0, 6].includes(new Date(d).getUTCDay())); return new Date(d).toISOString().slice(0, 10); };
 const quandoTxt = (data) => { const hj = partesBR(Date.now()).iso, am = partesBR(Date.now() + DIA).iso; return data === hj ? "hoje" : data === am ? "amanhã" : DIAS[new Date(data + "T12:00:00Z").getUTCDay()] + " (" + data.slice(8) + "/" + data.slice(5, 7) + ")"; };
@@ -824,13 +848,18 @@ async function rotaSec(env, p, req, url) {
     for (const { id, m } of await listarPacs(env)) out.push({ id, nome: m.nome, plano: m.plano, retorno: m.retorno, hora: m.hora, conf: m.conf });
     return json({ pacientes: out });
   }
-  if (p === "/api/sec/paciente" && req.method === "POST") {   // cadastro básico: só o nome (o resto o Dr. completa)
+  if (p === "/api/sec/paciente" && req.method === "POST") {   // cadastro pela recepção: dados pessoais; o Dr. completa o resto
     const b = await req.json().catch(() => ({}));
-    const nome = txt(b.nome, 40).trim(); if (nome.length < 3) return json({ erro: "informe o nome completo" }, 400);
+    const nome = txt(b.nome, 40).trim().replace(/\s+/g, " "); if (nome.length < 3) return json({ erro: "informe o nome completo" }, 400);
+    const cpfNum = String(b.cpf || "").replace(/\D/g, "");
+    if (cpfNum && !cpfValido(cpfNum)) return json({ erro: "CPF inválido — confira os números" }, 400);
+    if (b.nasc && (!/^\d{4}-\d{2}-\d{2}$/.test(b.nasc) || b.nasc > partesBR(Date.now()).iso || b.nasc < "1900-01-01")) return json({ erro: "data de nascimento inválida" }, 400);
     for (const { m } of await listarPacs(env)) if ((m.nome || "").trim().toLowerCase() === nome.toLowerCase()) return json({ erro: "já existe um paciente com esse nome" }, 409);
-    const pac = { id: novoId(), ...limparPaciente({ nome, plano: "adefinir" }), criado: Date.now(), atualizado: Date.now(), cadastradoPor: "recepção" };
+    const cadastro = limparCadastro({ ...b, cpf: cpfNum, porVal: true, novoVal: true, em: Date.now(), fonte: "recepção" });
+    const pac = { id: novoId(), ...limparPaciente({ nome, plano: "adefinir" }), cadastro, criado: Date.now(), atualizado: Date.now(), cadastradoPor: "recepção" };
     await salvarPac(env, pac);
-    return json({ ok: true, paciente: { id: pac.id, nome: pac.nome, plano: pac.plano } });
+    await novoRecado(env, { tipo: "novo_paciente", pid: pac.id, texto: `${nome} foi cadastrado(a) pela Val.` });
+    return json({ ok: true, paciente: { id: pac.id, nome: pac.nome, plano: pac.plano } });   // a recepção não recebe os dados de volta
   }
   if (p === "/api/sec/notas") {
     if (req.method === "POST") { const b = await req.json().catch(() => ({})); await env.SUBS.put("sec:notas", JSON.stringify({ texto: txt(b.texto, 5000), em: Date.now() })); }
@@ -1057,6 +1086,13 @@ async function api(req, env, url) {
   }
   if (p.startsWith("/api/admin/")) {
     if (!(await tokenValido(req, env))) return json({ erro: "não autorizado" }, 401);
+    if (p === "/api/admin/visto-val" && req.method === "POST") {   // o Dr. já viu o cadastro feito pela recepção
+      const b = await req.json().catch(() => ({}));
+      const id = ID_RE.test(b.id || "") ? b.id : ""; const pac = id && await env.SUBS.get("pac:" + id, "json");
+      if (!pac) return json({ erro: "não encontrado" }, 404);
+      if (pac.cadastro && pac.cadastro.novoVal) { pac.cadastro.novoVal = false; await salvarPac(env, pac); }
+      return json({ ok: true });
+    }
     if (p === "/api/admin/pacientes") {
       const out = [];
       let cursor;
@@ -1355,6 +1391,9 @@ Regras: use ponto como separador decimal; altura em metros (ex.: 1.75); se um va
       const pac = { id, ...limparPaciente(b), criado: atual.criado || Date.now(), atualizado: Date.now() };
       if (!pac.nome) return json({ erro: "informe o nome" }, 400);
       if (atual.selosAvisados) pac.selosAvisados = atual.selosAvisados;
+      if (b.cadastro === undefined && atual.cadastro) pac.cadastro = atual.cadastro;
+      if (pac.cadastro && atual.cadastro) { pac.cadastro.porVal = !!atual.cadastro.porVal; pac.cadastro.em = atual.cadastro.em || pac.cadastro.em; if (!atual.cadastro.novoVal) pac.cadastro.novoVal = false; }
+      if (atual.cadastradoPor) pac.cadastradoPor = atual.cadastradoPor;
       if (b.cardapio === null) { /* removido */ }
       else if (b.cardapio && Array.isArray(b.cardapio.linhas) && b.cardapio.linhas.length) {
         pac.cardapio = { linhas: b.cardapio.linhas.slice(0, 1200).map((l) => txt(l, 300)), arquivo: txt(b.cardapio.arquivo, 120), atualizado: Date.now() };

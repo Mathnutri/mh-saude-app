@@ -1,1 +1,1 @@
-Agenda: busca por paciente ou data, tela cheia e largura ajustável (arraste a barra entre agenda e painel). Painel da Val com seções em destaque.
+Recepção cadastra pacientes novos (CPF, nascimento, sexo, profissão, como conheceu e patologia). No seu painel, a ficha ganhou “Dados cadastrais”.

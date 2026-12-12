@@ -564,7 +564,13 @@
   .sec-topo{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
   .sec-topo h2{margin:0;font-size:26px}
   .sec-bloco{border-radius:18px;padding:16px 16px 14px;margin-top:14px;border:1px solid var(--linha);border-left:6px solid var(--c,#2f7d32);background:var(--f,#f6faf3)}
-  .sec-c1{--c:#d4a72c;--f:#fff9e8}.sec-c2{--c:#3f74c9;--f:#f1f5fd}.sec-c3{--c:#2f7d32;--f:#f3f8f1}
+  .sec-c1{--c:#d4a72c;--f:#fff9e8}.sec-c4{--c:#8a5bb8;--f:#f7f2fc}
+  .cad-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-top:12px}
+  .cad-l{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600;color:var(--verde)}.cad-l .campo{font-weight:400}
+  .cad-full{grid-column:1/-1}
+  @media (max-width:560px){.cad-grid{grid-template-columns:1fr}}
+  .cd-val{margin-top:10px;background:#f7f2fc;border:1px solid #d9c6ee;border-left:6px solid #8a5bb8;border-radius:14px;padding:10px 12px;font-size:15px}
+  .tag-val{display:inline-block;margin-left:6px;font-size:11px;font-weight:800;letter-spacing:.05em;background:#8a5bb8;color:#fff;border-radius:999px;padding:2px 8px;vertical-align:middle}.sec-c2{--c:#3f74c9;--f:#f1f5fd}.sec-c3{--c:#2f7d32;--f:#f3f8f1}
   .sec-bloco h3{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:700 21px "Bricolage Grotesque",sans-serif;color:var(--verde)}
   .sec-ic{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--c);font-size:19px;flex:none}
   .sec-cont{margin-left:auto;font-size:13px;font-weight:700;background:var(--c);color:#fff;border-radius:999px;padding:3px 10px}
@@ -806,6 +812,11 @@
     <div class="card oculto" id="pn-sec">
       <div class="sec-topo"><h2>👩‍💼 Recepção</h2><span class="aviso" id="sec-hoje"></span></div>
       <section class="sec-bloco sec-c1"><h3><span class="sec-ic">📞</span>Confirmar hoje <span class="sec-cont" id="sec-cont-conf"></span></h3><div id="sec-confirmar"><p class="aviso">Carregando…</p></div></section>
+      <section class="sec-bloco sec-c4"><h3><span class="sec-ic">👤</span>Pacientes novos</h3>
+        <p class="aviso" style="margin:0 0 10px">Cadastre aqui quem vai fazer a primeira consulta. O Dr. Matheus recebe um aviso.</p>
+        <button type="button" class="btn btn-verde" id="sec-cad-abrir" style="width:100%">➕ Cadastrar paciente novo</button>
+        <div id="sec-cad-ok"></div>
+      </section>
       <section class="sec-bloco sec-c2"><h3><span class="sec-ic">⏰</span>Lembretes <span class="sec-cont" id="sec-cont-lb"></span></h3>
         <div id="sec-lembretes"></div>
         <form id="sec-lb-form" class="sec-lb-form"><input id="sec-lb-texto" class="campo" maxlength="300" placeholder="O que lembrar (ex.: enviar protocolo da Ana)">
@@ -814,6 +825,23 @@
       <section class="sec-bloco sec-c3"><h3><span class="sec-ic">📝</span>Anotações gerais</h3><textarea id="sec-notas" class="campo" rows="8" maxlength="5000" placeholder="Escreva aqui o que precisar…"></textarea><p class="aviso" id="sec-notas-st" style="margin:4px 0 0"></p></section>
     </div>
     </div>
+    <div class="ag-fundo oculto" id="sec-cad" role="dialog" aria-modal="true" aria-labelledby="sec-cad-tit" style="z-index:95"><form class="ag-folha" id="sec-cad-form" novalidate>
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 id="sec-cad-tit" style="margin:0">👤 Paciente novo</h2><button type="button" class="btn btn-leve" id="sec-cad-fechar" aria-label="Fechar" style="padding:4px 10px">✕</button></div>
+      <div class="cad-grid">
+          <label class="cad-l cad-full">Nome completo *<input id="sc-nome" class="campo" maxlength="40" autocomplete="off"></label>
+          <label class="cad-l">CPF<input id="sc-cpf" class="campo" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" autocomplete="off"></label>
+          <label class="cad-l">Data de nascimento<input id="sc-nasc" class="campo" type="date" max="2026-12-31"></label>
+          <label class="cad-l">Sexo<select id="sc-sexo" class="campo"><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option><option value="O">Outro</option></select></label>
+          <label class="cad-l">Profissão<input id="sc-prof" class="campo" maxlength="60"></label>
+          <label class="cad-l">WhatsApp<input id="sc-tel" class="campo" inputmode="tel" maxlength="20" placeholder="(43) 99999-9999"></label>
+          <label class="cad-l">Como conheceu o Dr. Matheus<input id="sc-orig" class="campo" maxlength="80" list="cad-origens" placeholder="Instagram, indicação…"></label>
+          <label class="cad-l cad-full">Patologia / doença<textarea id="sc-pat" class="campo" rows="2" maxlength="300" placeholder="Ex.: hipotireoidismo, diabetes tipo 2… (deixe em branco se não tiver)"></textarea></label>
+        </div>
+      <p class="erro oculto" id="sec-cad-erro" role="alert"></p>
+      <button type="submit" class="btn btn-verde" id="sec-cad-salvar" style="width:100%;margin-top:12px">Salvar cadastro</button>
+      <p class="aviso" style="margin:8px 0 0;font-size:13px">🔒 Depois de salvos, esses dados ficam só com o Dr. Matheus.</p>
+    </form></div>
+    <datalist id="cad-origens"><option value="Instagram"><option value="Indicação de paciente"><option value="Indicação de outro profissional"><option value="Google"><option value="Instituto Mangata"><option value="Já era paciente"></datalist>
     <div class="ag-fundo oculto" id="sec-alerta" role="alertdialog" aria-modal="true" aria-labelledby="sec-al-tit"><div class="sec-alerta-caixa" id="sec-alerta-caixa"></div></div>
     <div class="card oculto" id="pn-fin">
       <button class="btn btn-leve" onclick="mostrarPn('pn-lista')" style="padding:0">← Voltar para a lista</button>
@@ -853,6 +881,19 @@
       <section class="pe-sec" data-sec="acomp">
         <h3 class="pe-h">🗓️ Cadastro, plano e consultas</h3>
       <label for="p-nome">Nome do paciente</label><input id="p-nome" class="campo" type="text">
+      <div id="cd-val" class="cd-val oculto"></div>
+      <details class="av-det" id="cd-box" style="margin-top:10px"><summary>🪪 Dados cadastrais</summary>
+        <div class="cad-grid" style="margin-top:8px">
+          <label class="cad-l">CPF<input id="cd-cpf" class="campo" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>
+          <label class="cad-l">Data de nascimento <span id="cd-idade" class="aviso"></span><input id="cd-nasc" class="campo" type="date"></label>
+          <label class="cad-l">Sexo<select id="cd-sexo" class="campo"><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option><option value="O">Outro</option></select></label>
+          <label class="cad-l">Profissão<input id="cd-prof" class="campo" maxlength="60"></label>
+          <label class="cad-l">WhatsApp<input id="cd-tel" class="campo" inputmode="tel" maxlength="20"></label>
+          <label class="cad-l">E-mail<input id="cd-email" class="campo" type="email" maxlength="80"></label>
+          <label class="cad-l cad-full">Como conheceu<input id="cd-orig" class="campo" maxlength="80" list="cad-origens"></label>
+          <label class="cad-l cad-full">Patologia / doença (informada no cadastro)<textarea id="cd-pat" class="campo" rows="2" maxlength="300"></textarea></label>
+        </div>
+      </details>
       <label for="p-plano">Plano contratado</label>
       <select id="p-plano"><option value="start">Start</option><option value="premium">Premium</option><option value="premium-adefinir">A definir · Premium (mantém as funções Premium)</option><option value="parceiro">🤝 Parceiro (tudo do Premium, sem pacote)</option><option value="adefinir">A definir (decidir na próxima consulta)</option></select>
       <label id="p-app-box" class="app-extra oculto"><input type="checkbox" id="p-app"><span><b>✨ Incluir o App Premium</b><small>Libera as funções Premium do app (check-in semanal, suplementos, selos, comparativo de avaliações e protocolos de prova). O plano continua Start.</small></span></label>
@@ -2305,7 +2346,7 @@ function desenharLista(){
     const novo = p.uc && (!visto[p.id] || p.uc > visto[p.id]);
     if (p.nac > 1 && p.plano !== "adefinir" && p.enc !== 0) quando += ` · ${p.nac}º acompanhamento`;
     const ck = textoCheckin(p) + (p.temPlano === false ? (textoCheckin(p) ? " · " : "") + "Sem cardápio enviado" : "");
-    return `<div class="pac${remarca(p) ? " remarcar" : ""}" data-id="${esc(p.id)}"><div><b>${esc(p.nome)}${remarca(p) ? ` <span class="rem-tag">REMARCAR</span>` : ""}${semConsultaFutura(p) && (pacoteConcluido(p) || (!p.pc && (p.plano === "adefinir" || (p.plano === "premium" && p.enc === 0)) && (p.nac || 1) > 1)) ? ` <span class="tag-concluido">PACOTE CONCLUÍDO</span>` : ""}${fecharNovoPacote(p) ? ` <span class="tag-renovar">FECHAR NOVO PACOTE</span>` : ""}${novo ? ` <span class="novo">NOVO</span>` : ""}</b><small>${esc(quando)}</small>${ck ? `<small class="${semCheckin30(p) ? "ck-alerta" : ""}">${esc(ck)}</small>` : ""}</div><span class="tag ${p.plano === "premium" ? "premium" : ""}">${p.pc ? "Parceiro 🤝" : esc(NOMES_PLANO[p.plano] || "")}${p.pc ? "" : p.plano === "premium" && p.enc ? " " + (p.enc - (p.bn || 0)) : p.plano === "premium" && p.enc === 0 ? " · a definir" : ""}${p.bn ? " +" + p.bn + "🎁" : ""}${p.ap ? " · App ✨" : ""}</span></div>`;
+    return `<div class="pac${remarca(p) ? " remarcar" : ""}" data-id="${esc(p.id)}"><div><b>${esc(p.nome)}${remarca(p) ? ` <span class="rem-tag">REMARCAR</span>` : ""}${semConsultaFutura(p) && (pacoteConcluido(p) || (!p.pc && (p.plano === "adefinir" || (p.plano === "premium" && p.enc === 0)) && (p.nac || 1) > 1)) ? ` <span class="tag-concluido">PACOTE CONCLUÍDO</span>` : ""}${fecharNovoPacote(p) ? ` <span class="tag-renovar">FECHAR NOVO PACOTE</span>` : ""}${novo && !p.nv ? ` <span class="novo">NOVO</span>` : ""}${p.nv ? ` <span class="tag-val">NOVO · CADASTRADO PELA VAL</span>` : ""}</b><small>${esc(quando)}</small>${ck ? `<small class="${semCheckin30(p) ? "ck-alerta" : ""}">${esc(ck)}</small>` : ""}</div><span class="tag ${p.plano === "premium" ? "premium" : ""}">${p.pc ? "Parceiro 🤝" : esc(NOMES_PLANO[p.plano] || "")}${p.pc ? "" : p.plano === "premium" && p.enc ? " " + (p.enc - (p.bn || 0)) : p.plano === "premium" && p.enc === 0 ? " · a definir" : ""}${p.bn ? " +" + p.bn + "🎁" : ""}${p.ap ? " · App ✨" : ""}</span></div>`;
   }).join("");
   document.querySelectorAll("#pn-itens .pac").forEach(el => el.onclick = () => {
     const v = lerJSON(CHAVE_VISTO) || {}; v[el.dataset.id] = hojeISO(); gravarJSON(CHAVE_VISTO, v);
@@ -2317,7 +2358,8 @@ $("pn-busca").oninput = desenharLista;
 async function abrirPaciente(id){
   pacienteAtual = null;
   $("pn-salvo").textContent = ""; $("p-saida").classList.add("oculto"); $("pn-excluir").classList.add("oculto");
-  ["p-nome","p-retorno","p-hora","p-m1","p-m2","p-m3","p-obs"].forEach(c => $(c).value = "");
+  ["p-nome","p-retorno","p-hora","p-m1","p-m2","p-m3","p-obs","cd-cpf","cd-nasc","cd-sexo","cd-prof","cd-tel","cd-email","cd-orig","cd-pat"].forEach(c => $(c).value = "");
+  $("cd-val").classList.add("oculto"); $("cd-box").open = false; $("cd-idade").textContent = "";
   $("p-semret").checked = false; aplicarSemRetorno(false, true);
   $("p-conf").textContent = ""; $("pn-evolucao").classList.add("oculto"); $("pn-ia").classList.add("oculto");
   planoEnvio = undefined; $("pc-previa").innerHTML = ""; mostrarStatusCardapio(null);
@@ -2340,6 +2382,7 @@ async function abrirPaciente(id){
       const startPers = p.plano === "start" && p.encontros > 1; $("p-start-enc").value = startPers ? "personalizado" : "1"; $("p-start-num").value = startPers ? p.encontros : "";
       $("p-incluso").value = p.incluso || "";
       $("p-cal").checked = !!p.calorimetria; calDatasEdit = (p.calDatas || []).slice(); biosEdit = (p.bios || []).map(x => ({ ...x })); $("bio-box").open = biosEdit.length > 0; desenharBios();
+      preencherCadastro(p);
       condEdit = (p.cond || []).slice(); $("p-alergia").value = p.alergia || ""; $("p-condobs").value = p.condObs || ""; $("cond-box").open = !!(condEdit.length || p.alergia || p.condObs); desenharCondicoes();
       $("p-calinc").value = Number.isInteger(p.calInc) ? p.calInc : (CAL_PADRAO[p.encontros] ?? "");
       desenharHistorico(p); desenharAvaliacoesPainel(p);
@@ -2426,7 +2469,7 @@ function dadosDoFormulario(){
     ia: appPremForm() && $("p-plano").value !== "parceiro" && $("p-ia").checked,
     supl: lerDoses("p-supl"),
     meds: lerDoses("p-meds"),
-    obs: $("p-obs").value.trim(), protocolos: protocolosEdit,
+    obs: $("p-obs").value.trim(), protocolos: protocolosEdit, cadastro: lerCadastroForm(),
     ...(planoEnvio !== undefined ? { cardapio: planoEnvio } : {}) };
 }
 async function salvarPaciente(){
@@ -4359,7 +4402,7 @@ function abrirEvento(e, pre){
     };
     const infoPac = () => { if (!$("ag-pac")) return; const nome = $("ag-pac").value.trim(), p = pacs.find(x => x.nome.toLowerCase() === nome.toLowerCase());
       if (MODO_SEC && nome && !p) { $("ag-pac-info").innerHTML = `Paciente novo? <button type="button" class="btn btn-leve" id="ag-pac-novo" style="padding:0">➕ Cadastrar “${esc(nome)}”</button>`;
-        $("ag-pac-novo").onclick = async () => { try { const r = await apiAdmin("/api/sec/paciente", { nome }); listaPacientes.push(r.paciente); pacs.push(r.paciente); $("ag-pac-lista").insertAdjacentHTML("beforeend", `<option value="${esc(r.paciente.nome)}">`); infoPac(); } catch(err){ $("ag-pac-info").textContent = err.message; } }; return; }
+        $("ag-pac-novo").onclick = () => abrirCadastroSec(nome, pac => { if (!pacs.includes(pac)) pacs.push(pac); $("ag-pac-lista").insertAdjacentHTML("beforeend", `<option value="${esc(pac.nome)}">`); $("ag-pac").value = pac.nome; infoPac(); }); return; }
       $("ag-pac-info").textContent = !nome ? "" : p ? `✓ Ligado à ficha · ${({ start:"Start", premium:"Premium", adefinir:"A definir", intermediario:"Intermediário" })[p.plano] || p.plano}` : "Paciente ainda sem ficha no app (fica só com o nome). Cadastre depois para ligar."; };
     if ($("ag-pac")) { $("ag-pac").oninput = infoPac; infoPac(); }
     if ($("ag-fim")) {
@@ -4507,6 +4550,61 @@ async function buscarAgenda(){
 $("ag-busca").addEventListener("input", () => { clearTimeout(buscaTimer); buscaTimer = setTimeout(buscarAgenda, 350); });
 $("ag-busca-form").onsubmit = e => { e.preventDefault(); clearTimeout(buscaTimer); const iso = dataDaBusca($("ag-busca").value); if (iso) irParaDia(iso); else buscarAgenda(); };
 
+/* ===== dados cadastrais ===== */
+function mascaraCpf(el){ el.addEventListener("input", () => { const d = el.value.replace(/\D/g, "").slice(0, 11); el.value = d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2"); }); }
+function cpfOk(c){ c = c.replace(/\D/g, ""); if (!c) return true; if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+  for (const n of [9, 10]){ let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); if (((s * 10) % 11) % 10 !== +c[n]) return false; } return true; }
+function idadeDe(nasc){ if (!nasc) return ""; const h = hojeISO(); let a = +h.slice(0,4) - +nasc.slice(0,4); if (h.slice(5) < nasc.slice(5)) a--; return a >= 0 && a < 130 ? a + " anos" : ""; }
+["cd-cpf","sc-cpf"].forEach(id => mascaraCpf($(id)));
+$("cd-nasc").addEventListener("input", () => { $("cd-idade").textContent = idadeDe($("cd-nasc").value) ? "· " + idadeDe($("cd-nasc").value) : ""; });
+function preencherCadastro(p){
+  const c = p.cadastro || {};
+  $("cd-cpf").value = c.cpf || ""; $("cd-nasc").value = c.nasc || ""; $("cd-sexo").value = c.sexo || ""; $("cd-prof").value = c.profissao || "";
+  $("cd-tel").value = c.tel || ""; $("cd-email").value = c.email || ""; $("cd-orig").value = c.origem || ""; $("cd-pat").value = c.patologia || "";
+  $("cd-idade").textContent = idadeDe(c.nasc) ? "· " + idadeDe(c.nasc) : "";
+  $("cd-box").open = !!(c.cpf || c.nasc || c.patologia || c.porVal);
+  if (c.porVal){
+    $("cd-val").innerHTML = `👩‍💼 <b>Paciente novo cadastrado pela Val</b>${c.em ? " em " + new Date(c.em).toLocaleDateString("pt-BR") : ""}.${c.patologia ? `<br>Patologia informada: <b>${esc(c.patologia)}</b> — se for o caso, marque também em “Condições e restrições”.` : ""}`;
+    $("cd-val").classList.remove("oculto");
+    if (c.novoVal) apiAdmin("/api/admin/visto-val", { id: p.id }).catch(() => {});
+  }
+}
+function lerCadastroForm(){
+  const c = pacienteAtual && pacienteAtual.cadastro || {};
+  return { ...c, cpf: $("cd-cpf").value, nasc: $("cd-nasc").value, sexo: $("cd-sexo").value, profissao: $("cd-prof").value.trim(), tel: $("cd-tel").value.trim(),
+    email: $("cd-email").value.trim(), origem: $("cd-orig").value.trim(), patologia: $("cd-pat").value.trim() };
+}
+/* recepção: cadastro de paciente novo */
+let cadDepois = null;
+function abrirCadastroSec(nome, depois){
+  cadDepois = depois || null;
+  ["sc-nome","sc-cpf","sc-nasc","sc-sexo","sc-prof","sc-tel","sc-orig","sc-pat"].forEach(id => $(id).value = "");
+  $("sc-nome").value = nome || ""; $("sc-nasc").max = hojeISO();
+  $("sec-cad-erro").classList.add("oculto"); $("sec-cad").classList.remove("oculto"); setTimeout(() => $(nome ? "sc-cpf" : "sc-nome").focus(), 50);
+}
+function fecharCadastroSec(){ $("sec-cad").classList.add("oculto"); }
+if ($("sec-cad-abrir")){
+  $("sec-cad-abrir").onclick = () => abrirCadastroSec("");
+  $("sec-cad-fechar").onclick = fecharCadastroSec;
+  $("sec-cad-form").onsubmit = async e => {
+    e.preventDefault();
+    const erro = t => { $("sec-cad-erro").textContent = t; $("sec-cad-erro").classList.remove("oculto"); };
+    const nome = $("sc-nome").value.trim().replace(/\s+/g, " ");
+    if (nome.split(" ").length < 2) return erro("Informe o nome completo (nome e sobrenome).");
+    if (!cpfOk($("sc-cpf").value)) return erro("CPF inválido — confira os números.");
+    $("sec-cad-salvar").disabled = true; $("sec-cad-salvar").textContent = "Salvando…";
+    try {
+      const r = await apiAdmin("/api/sec/paciente", { nome, cpf: $("sc-cpf").value, nasc: $("sc-nasc").value, sexo: $("sc-sexo").value, profissao: $("sc-prof").value.trim(),
+        tel: $("sc-tel").value.trim(), origem: $("sc-orig").value.trim(), patologia: $("sc-pat").value.trim() });
+      if (listaPacientes) listaPacientes.push(r.paciente);
+      fecharCadastroSec();
+      $("sec-cad-ok").innerHTML = `<p style="margin:10px 0 0;color:#2f7d32;font-weight:700">✓ ${esc(r.paciente.nome)} cadastrado(a). O Dr. Matheus foi avisado.</p>`;
+      if (cadDepois) cadDepois(r.paciente);
+    } catch(err){ erro(err.message || "Não consegui salvar."); }
+    $("sec-cad-salvar").disabled = false; $("sec-cad-salvar").textContent = "Salvar cadastro";
+  };
+}
+
 /* ===================== Recepção: confirmações, lembretes, anotações e alertas ===================== */
 let secLembretes = [], secNotasTimer = null, secAudio = null;
 document.addEventListener("click", () => { if (MODO_SEC && !secAudio) { try { secAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} } }, { once: false });
@@ -4626,7 +4724,7 @@ async function carregarRecados(){
     const r = await apiAdmin("/api/admin/recados", {});
     if (!r.recados.length){ box.innerHTML = ""; return; }
     box.innerHTML = `<details class="av-det" ${r.naoLidos ? "open" : ""} style="margin-top:8px"><summary><span>📨 Recados da Val${r.naoLidos ? ` <span class="sec-cont" style="--c:#a4462b;margin-left:6px;font:700 13px 'Bricolage Grotesque',sans-serif">${r.naoLidos} novo${r.naoLidos > 1 ? "s" : ""}</span>` : ""}</span></summary>
-      ${r.recados.slice(0, 20).map(x => `<div style="padding:8px 0;border-bottom:1px solid var(--linha);${x.lido ? "opacity:.6" : ""}">${x.tipo === "sem_resposta" ? "📵" : "📅"} <b>${x.tipo === "sem_resposta" ? "Sem resposta" : "Reagendado"}</b> · ${esc(x.texto)}<br><small class="aviso">${new Date(x.em).toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" })}</small></div>`).join("")}
+      ${r.recados.slice(0, 20).map(x => `<div style="padding:8px 0;border-bottom:1px solid var(--linha);${x.lido ? "opacity:.6" : ""}">${x.tipo === "sem_resposta" ? "📵" : x.tipo === "novo_paciente" ? "👤" : "📅"} <b>${x.tipo === "sem_resposta" ? "Sem resposta" : x.tipo === "novo_paciente" ? "Paciente novo" : "Reagendado"}</b> · ${esc(x.texto)}<br><small class="aviso">${new Date(x.em).toLocaleString("pt-BR", { dateStyle:"short", timeStyle:"short" })}</small></div>`).join("")}
       ${r.naoLidos ? `<button type="button" class="btn btn-leve" id="rec-lidos" style="margin-top:8px">Marcar todos como lidos</button>` : ""}</details>`;
     if ($("rec-lidos")) $("rec-lidos").onclick = async () => { await apiAdmin("/api/admin/recados", { lerTodos: true }); carregarRecados(); };
   } catch(e){}
