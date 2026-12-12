@@ -440,15 +440,23 @@ async function rotaAgenda(env, p, req, b, url) {
   }
   if (b.acao === "importar") {   // agendamentos trazidos do Dietbox (painel manda já ligados aos pacientes)
     let novos = 0;
+    let ajustados = 0;
     for (const x of (Array.isArray(b.eventos) ? b.eventos : []).slice(0, 500)) {
-      const ev = limparEvento({ ...x, origem: "dietbox" }, cfg); if (!ev) continue;
-      if (lista.some((e) => e.data === ev.data && e.hora === ev.hora && ((ev.pid && e.pid === ev.pid) || e.nome === ev.nome))) continue;
+      const ev = limparEvento({ ...x, origem: x.origem === "google" ? "google" : "dietbox" }, cfg); if (!ev) continue;
+      if (ev.gid && lista.some((e) => e.gid === ev.gid)) continue;
+      // o mesmo paciente no mesmo dia (ex.: retorno que veio da ficha): fica o horário do Dietbox/Google e adota o evento do Google
+      const igual = lista.find((e) => ativo(e) && e.data === ev.data && ((ev.pid && e.pid === ev.pid) || (!ev.pid && e.hora === ev.hora && (e.nome || e.titulo) === (ev.nome || ev.titulo))));
+      if (igual) {
+        if (igual.hora !== ev.hora || igual.dur !== ev.dur || (ev.gid && !igual.gid)) { igual.hora = ev.hora; igual.dur = ev.dur; if (ev.gid) igual.gid = ev.gid; if (ev.tipo === "primeira") igual.tipo = "primeira"; igual.atualizado = Date.now(); ajustados++; }
+        continue;
+      }
       lista.push(ev); novos++;
     }
     lista = await gravarAgenda(env, lista);
     const pids = [...new Set(lista.filter((e) => e.origem === "dietbox" && e.pid).map((e) => e.pid))];
     for (const pid of pids) await agendaParaFicha(env, lista, pid, null);
-    return json({ ok: true, novos });
+    for (const pid of [...new Set(lista.filter((e) => e.pid && e.origem !== "dietbox").map((e) => e.pid))]) await agendaParaFicha(env, lista, pid, null);
+    return json({ ok: true, novos, ajustados });
   }
   return json({ erro: "ação inválida" }, 400);
 }
@@ -536,6 +544,12 @@ export async function googlePuxar(env, agora = Date.now()) {
       vistosNossos.add(mhId);
       const e = lista.find((x) => x.id === mhId); if (!e) continue;
       if (e.data !== ini.data || e.hora !== ini.hora || e.dur !== dur) { e.data = ini.data; e.hora = ini.hora; e.dur = dur; e.atualizado = Date.now(); mudou = true; if (e.pid) pidsMexidos.add(e.pid); }
+      continue;
+    }
+    const adotado = lista.find((x) => x.origem !== "google" && x.gid === g.id);
+    if (adotado) {   // evento que veio do Dietbox e foi adotado pela agenda do app
+      vistosNossos.add(adotado.id);
+      if (adotado.data !== ini.data || adotado.hora !== ini.hora || adotado.dur !== dur) { adotado.data = ini.data; adotado.hora = ini.hora; adotado.dur = dur; adotado.atualizado = Date.now(); mudou = true; if (adotado.pid) pidsMexidos.add(adotado.pid); }
       continue;
     }
     vistosGoogle.add(g.id);
@@ -794,6 +808,11 @@ async function api(req, env, url) {
 
 
   if (p === "/api/google/callback") return await rotaGoogle(env, p, req, url, false);
+  // manutenção pontual (importação da agenda): só com a chave MANUT_CHAVE, que é apagada depois
+  if (p === "/api/manut/agenda" && req.method === "POST" && env.MANUT_CHAVE && req.headers.get("x-manut") === env.MANUT_CHAVE) {
+    const b = await req.json().catch(() => ({}));
+    return await rotaAgenda(env, "/api/admin/agenda", req, { acao: "importar", eventos: b.eventos }, url);
+  }
   // foto do laudo: só quem tem o link do paciente
   const mImg = p.match(/^\/api\/img\/([a-z0-9]+)\/([a-z0-9]{12})$/);
   if (mImg && req.method === "GET") {

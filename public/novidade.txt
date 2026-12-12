@@ -1,1 +1,1 @@
-Agenda no painel (dia e semana), ligada às fichas dos pacientes
+Agenda: importação dos agendamentos do Google/Dietbox
