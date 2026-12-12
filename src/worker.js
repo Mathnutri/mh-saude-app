@@ -829,6 +829,7 @@ async function api(req, env, url) {
   // manutenção pontual (importação da agenda): só com a chave MANUT_CHAVE, que é apagada depois
   if (p === "/api/manut/agenda" && req.method === "POST" && env.MANUT_CHAVE && req.headers.get("x-manut") === env.MANUT_CHAVE) {
     const b = await req.json().catch(() => ({}));
+    if (Array.isArray(b.lote)) { const r = []; for (const x of b.lote.slice(0, 50)) r.push(await (await rotaAgenda(env, "/api/admin/agenda", req, x, url)).json()); return json({ ok: true, r }); }
     return await rotaAgenda(env, "/api/admin/agenda", req, { acao: "importar", eventos: b.eventos }, url);
   }
   // foto do laudo: só quem tem o link do paciente
