@@ -565,6 +565,27 @@ async function googleApagar(env, ev) {
   await fetch(`${G_API}/${encodeURIComponent(ev.gid)}`, { method: "DELETE", headers: { authorization: "Bearer " + tk } });
 }
 // a cada 15 min: traz o que foi marcado/mudado direto no Google (de ontem até 120 dias)
+/* aviso instantâneo do Google: quando algo muda na agenda, o Google chama /api/google/aviso e o app lê na hora.
+   O canal vale até 7 dias; o cron renova quando falta menos de 1 dia. */
+const G_AVISO = "https://app.nutrimatheushenrique.com.br/api/google/aviso";
+async function googlePararCanal(env, tk) {
+  const c = await env.SUBS.get("gcal:canal", "json"); if (!c) return;
+  try { await fetch("https://www.googleapis.com/calendar/v3/channels/stop", { method: "POST", headers: { authorization: "Bearer " + tk, "content-type": "application/json" }, body: JSON.stringify({ id: c.id, resourceId: c.resourceId }) }); } catch (e) {}
+  await env.SUBS.delete("gcal:canal");
+}
+export async function googleAssistir(env, forcar = false) {
+  const tk = await googleAcesso(env); if (!tk) return false;
+  const c = await env.SUBS.get("gcal:canal", "json");
+  if (!forcar && c && c.exp - Date.now() > DIA) return true;
+  await googlePararCanal(env, tk);
+  const id = crypto.randomUUID(), token = novoId() + novoId();
+  const r = await fetch(G_API + "/watch", { method: "POST", headers: { authorization: "Bearer " + tk, "content-type": "application/json" },
+    body: JSON.stringify({ id, type: "web_hook", address: G_AVISO, token, params: { ttl: String(7 * 86400) } }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { console.log("google watch", r.status, JSON.stringify(d).slice(0, 300)); return false; }
+  await env.SUBS.put("gcal:canal", JSON.stringify({ id, token, resourceId: d.resourceId, exp: Number(d.expiration) || Date.now() + 7 * DIA }));
+  return true;
+}
 export async function googlePuxar(env, agora = Date.now()) {
   const tk = await googleAcesso(env); if (!tk) { if (await env.SUBS.get("gcal:token")) await env.SUBS.put("gcal:erro", "O Google recusou o acesso — toque em Reconectar."); return 0; }
   const de = partesBR(agora - DIA).iso, ate = partesBR(agora + 120 * DIA).iso;
@@ -635,8 +656,14 @@ async function rotaGoogle(env, p, req, url, ehAdmin) {
     const q = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: G_VOLTA, response_type: "code", scope: G_ESCOPO, access_type: "offline", prompt: "consent", state: st, login_hint: "math.nutri97@gmail.com" });
     return json({ url: "https://accounts.google.com/o/oauth2/v2/auth?" + q });
   }
-  if (p === "/api/admin/google/desconectar" && ehAdmin) { await env.SUBS.delete("gcal:token"); return json({ ok: true }); }
-  if (p === "/api/admin/google/sincronizar" && ehAdmin) { const n = await googlePuxar(env); return json({ ok: true, lidos: n, ...(await googleEstado(env)) }); }
+  if (p === "/api/admin/google/desconectar" && ehAdmin) { const tk = await googleAcesso(env); if (tk) await googlePararCanal(env, tk); await env.SUBS.delete("gcal:token"); return json({ ok: true }); }
+  if (p === "/api/google/aviso" && req.method === "POST") {   // o Google avisando que a agenda mudou
+    const c = await env.SUBS.get("gcal:canal", "json");
+    if (!c || req.headers.get("x-goog-channel-id") !== c.id || req.headers.get("x-goog-channel-token") !== c.token) return new Response(null, { status: 204 });
+    if (req.headers.get("x-goog-resource-state") !== "sync") { try { await googlePuxar(env); } catch (e) { console.log("aviso google", e && e.message); } }
+    return new Response(null, { status: 200 });
+  }
+  if (p === "/api/admin/google/sincronizar" && ehAdmin) { try { await googleAssistir(env); } catch (e) {} const n = await googlePuxar(env); return json({ ok: true, lidos: n, ...(await googleEstado(env)) }); }
   if (p === "/api/google/callback") {
     const st = url.searchParams.get("state") || "", code = url.searchParams.get("code") || "";
     const volta = (msg) => new Response(null, { status: 302, headers: { location: "/painel#google=" + encodeURIComponent(msg) } });
@@ -650,6 +677,7 @@ async function rotaGoogle(env, p, req, url, ehAdmin) {
     await env.SUBS.put("gcal:token", JSON.stringify({ refresh: d.refresh_token, access: d.access_token, exp: Date.now() + (d.expires_in || 3600) * 1000 }));
     // manda para o Google o que já está agendado daqui para frente
     try { const lista = await lerAgenda(env), hojeIso = partesBR(Date.now()).iso; for (const e of lista) if (e.data >= hojeIso && ativo(e) && e.origem !== "google" && !e.gid) await googleEnviar(env, e, lista); } catch (x) { console.log("google envio inicial", x && x.message); }
+    try { await googleAssistir(env, true); } catch (e) {}
     return volta("ok");
   }
   return null;
@@ -969,7 +997,7 @@ async function api(req, env, url) {
   }
 
 
-  if (p === "/api/google/callback") return await rotaGoogle(env, p, req, url, false);
+  if (p === "/api/google/callback" || p === "/api/google/aviso") return await rotaGoogle(env, p, req, url, false);
   // manutenção pontual (importação da agenda): só com a chave MANUT_CHAVE, que é apagada depois
   if (p === "/api/manut/agenda" && req.method === "POST" && env.MANUT_CHAVE && req.headers.get("x-manut") === env.MANUT_CHAVE) {
     const b = await req.json().catch(() => ({}));
@@ -1866,6 +1894,10 @@ export default {
   async scheduled(event, env, ctx) {
     const agora = event.scheduledTime || Date.now(), u = new Date(agora), h = u.getUTCHours(), inicioHora = u.getUTCMinutes() < 15;
     const tentar = async (nome, f) => { try { await f(); } catch (e) { console.log("falha em " + nome, e && e.message); } };
+    // o cron roda a cada 5 min: só o Google Agenda usa esse ritmo (horário comercial); o resto continua de 15 em 15
+    const quarto = u.getUTCMinutes() % 15 < 5, bz = partesBR(agora), minBR = bz.h * 60 + bz.min;
+    const comercial = bz.dow >= 1 && bz.dow <= 6 && minBR >= 7 * 60 + 25 && minBR <= 18 * 60 + 5;
+    if (!quarto) { if (comercial) ctx.waitUntil(tentar("google agenda", () => googlePuxar(env, agora))); return; }
     ctx.waitUntil((async () => {
       await tentar("avisos agendados", () => enviarAvisosAgendados(env, agora));
       await tentar("retornos", () => lembrarRetornos(env, agora));
@@ -1873,6 +1905,7 @@ export default {
       if (inicioHora && (h === 15 || h === 23)) await tentar("suplementos", () => lembrar(env, agora)); // 12:00 e 20:00 Brasília
       await tentar("doses no horário", () => lembrarDoses(env, agora));
       await tentar("google agenda", () => googlePuxar(env, agora));
+      await tentar("aviso do google", () => googleAssistir(env));
       if (inicioHora && h === 15) await tentar("selos", () => avisarSelosTempo(env));
       if (inicioHora && h === 21) await tentar("véspera", () => lembrarVespera(env, agora)); // 18:00 Brasília
       const b = partesBR(agora);

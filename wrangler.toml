@@ -19,7 +19,7 @@ id = "611839a454b2474f99758384bd7e202e"
 
 # 12:00 e 20:00 no horário de Brasília (15:00 e 23:00 UTC)
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/5 * * * *"]
 
 [vars]
 VAPID_PUBLIC_KEY = "BJEsV1Cj0Zdcj_Ozr1Z5xbkl7hF3v9VCNzQL5x5g5riOBH8Styd0u8yJujMBZddRl5M-9iMoHKLtgEMVT3guKTs"

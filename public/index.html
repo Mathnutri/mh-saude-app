@@ -1066,7 +1066,7 @@
 
 <script>
 /* Atualização automática: ao voltar para o app, confere se há versão nova */
-const APP_VERSAO = "20261211231654";
+const APP_VERSAO = "20261211232358";
 const MODO_SEC = /^\/secretaria\/?$/.test(location.pathname);   // agenda da recepção (Val)
 const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname) || MODO_SEC;
 (function(){ const m = location.hash.match(/^#p=([a-z0-9]{12})$/); if (m) location.replace("/p/" + m[1]); })();
@@ -4270,11 +4270,11 @@ const AG_ESTADO_TXT = { cinza: "Agendado", amarelo: "A confirmar", verde: "Confi
 function eventosDoDia(dia){ return ag.eventos.filter(e => e.status !== "cancelado" && e.status !== "faltou").filter(e => e.diaTodo ? (e.data <= dia && dia <= (e.ate || e.data)) : e.data === dia); }
 function faixasHTML(dia){ return eventosDoDia(dia).filter(e => e.diaTodo).map(e => `<button type="button" class="ag-faixa" data-ev="${e.id}">📌 ${esc(e.titulo || "Compromisso")}${e.ate && e.ate !== e.data ? ` · até ${dataBR(e.ate).slice(0,5)}` : " · dia inteiro"}</button>`).join(""); }
 function tituloEv(e){ return e.pid || e.nome ? (e.nome || "Paciente") : (e.titulo || AG_NOMES[e.tipo]); }
-async function carregarAgenda(forcar){
+async function carregarAgenda(forcar, silencioso){
   const m1 = ag.dia.slice(0, 8) + "01";
   const de = isoSomar(inicioSemanaDe(m1 < ag.dia ? m1 : ag.dia), -7), ate = isoSomar(m1, 45), chave = de + ate;
   if (!forcar && ag.carregado === chave) return desenharAgenda();
-  $("ag-corpo").innerHTML = `<p class="aviso">Carregando…</p>`;
+  if (!silencioso) $("ag-corpo").innerHTML = `<p class="aviso">Carregando…</p>`;
   try {
     const d = await apiAdmin(`/api/admin/agenda?de=${de}&ate=${ate}`);
     ag.eventos = d.eventos; ag.cfg = d.cfg; ag.google = d.google; ag.carregado = chave;
@@ -4471,6 +4471,13 @@ function desenharGoogle(){
     $("ag-g-con").onclick = async () => { try { const r = await apiAdmin("/api/admin/google/conectar", {}); location.href = r.url; } catch(e){ el.textContent = "Não consegui abrir o Google: " + e.message; } };
   } else el.textContent = "Google Agenda: aguardando configuração.";
 }
+/* a agenda se atualiza sozinha a cada minuto enquanto está aberta (sem atrapalhar quem está editando) */
+setInterval(() => {
+  if (!MODO_PAINEL || document.visibilityState !== "visible" || $("pn-agenda").classList.contains("oculto") || !lerJSON(CHAVE_ADMIN)) return;
+  if (!$("ag-modal").classList.contains("oculto") || ($("sec-cad") && !$("sec-cad").classList.contains("oculto"))) return;
+  carregarAgenda(true, true).then(() => { if (MODO_SEC) desenharConfirmar(); }).catch(() => {});
+}, 60000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && MODO_PAINEL && !$("pn-agenda").classList.contains("oculto") && lerJSON(CHAVE_ADMIN) && $("ag-modal").classList.contains("oculto")) carregarAgenda(true, true).then(() => { if (MODO_SEC) desenharConfirmar(); }).catch(() => {}); });
 $("ag-abrir").onclick = () => { mostrarPn("pn-agenda"); carregarAgenda(); };
 // volta da autorização do Google
 setTimeout(() => {
@@ -4714,7 +4721,7 @@ function iniciarRecepcao(){
   $("sec-lb-data").value = hojeISO();
   carregarLembretes(); carregarNotas();
   setInterval(() => { desenharLembretes(); verificarAlertas(); }, 20000);
-  setInterval(() => carregarAgenda(true).then(() => desenharConfirmar()), 120000);
+
   setTimeout(verificarAlertas, 3000);
 }
 
