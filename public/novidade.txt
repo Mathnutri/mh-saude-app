@@ -1,1 +1,1 @@
-Agenda em tempo real: mudanças no Google Agenda aparecem no app em segundos, e a agenda aberta se atualiza sozinha a cada minuto.
+Agenda mais rápida: atualiza sozinha a cada 30 segundos.

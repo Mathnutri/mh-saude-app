@@ -4476,7 +4476,7 @@ setInterval(() => {
   if (!MODO_PAINEL || document.visibilityState !== "visible" || $("pn-agenda").classList.contains("oculto") || !lerJSON(CHAVE_ADMIN)) return;
   if (!$("ag-modal").classList.contains("oculto") || ($("sec-cad") && !$("sec-cad").classList.contains("oculto"))) return;
   carregarAgenda(true, true).then(() => { if (MODO_SEC) desenharConfirmar(); }).catch(() => {});
-}, 60000);
+}, 30000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && MODO_PAINEL && !$("pn-agenda").classList.contains("oculto") && lerJSON(CHAVE_ADMIN) && $("ag-modal").classList.contains("oculto")) carregarAgenda(true, true).then(() => { if (MODO_SEC) desenharConfirmar(); }).catch(() => {}); });
 $("ag-abrir").onclick = () => { mostrarPn("pn-agenda"); carregarAgenda(); };
 // volta da autorização do Google

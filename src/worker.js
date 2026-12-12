@@ -317,7 +317,7 @@ const AG_TIPOS = { primeira: 90, encontro: 60, bio: 15, pessoal: 60, outro: 60 }
 const AG_STATUS = ["agendado", "confirmado", "realizado", "faltou", "cancelado"];
 const AG_CFG_PADRAO = { dias: { 1: ["08:00", "19:00"], 2: ["08:00", "19:00"], 3: ["08:00", "19:00"], 4: ["08:00", "19:00"], 5: ["08:00", "19:00"] },
   dur: { primeira: 90, encontro: 60, bio: 15 }, local: "Instituto Mangata" };
-async function lerAgenda(env) { return (await env.SUBS.get("agenda", "json")) || []; }
+async function lerAgenda(env) { return (await env.SUBS.get("agenda", { type: "json", cacheTtl: 30 })) || []; }
 async function gravarAgenda(env, lista) {
   const limite = partesBR(Date.now() - 400 * DIA).iso;   // guarda ~13 meses de histórico
   lista = lista.filter((e) => fimEv(e) >= limite).sort((a, c) => (a.data + a.hora).localeCompare(c.data + c.hora));
