@@ -47,7 +47,7 @@ function limparCadastro(c) {
     tel: txt(c.tel, 20).replace(/[^\d()+\- ]/g, "").trim(),
     email: txt(c.email, 80).trim(),
     porVal: !!c.porVal, novoVal: !!c.novoVal,
-    em: Number(c.em) || null, fonte: txt(c.fonte, 20),
+    em: Number(c.em) || null, fonte: txt(c.fonte, 20), dietboxId: /^\d{1,12}$/.test(String(c.dietboxId || "")) ? String(c.dietboxId) : "",
   };
   return Object.entries(r).some(([k, v]) => v && !["porVal", "novoVal", "em", "fonte"].includes(k)) || r.porVal ? r : null;
 }

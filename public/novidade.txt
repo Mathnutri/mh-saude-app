@@ -1,1 +1,1 @@
-Recepção cadastra pacientes novos (CPF, nascimento, sexo, profissão, como conheceu e patologia). No seu painel, a ficha ganhou “Dados cadastrais”.
+Melhorias no app
