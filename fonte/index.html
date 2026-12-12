@@ -533,9 +533,11 @@
   .ag-linha button.ag-vago:hover,.ag-linha button.ag-vago:focus-visible{background:rgba(201,167,82,.12)}
   .ag-ev{position:absolute;left:48px;right:2px;border-radius:10px;padding:4px 8px;font-size:13px;line-height:1.25;overflow:hidden;cursor:pointer;border:0;text-align:left;color:#fff;box-shadow:0 1px 0 rgba(0,0,0,.08)}
   .ag-ev b{display:block;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ag-ev.t-primeira{background:#1f3d1c}.ag-ev.t-encontro{background:#3a6b35}.ag-ev.t-bio{background:#c9a752;color:#1f2a1e}
-  .ag-ev.t-pessoal,.ag-ev.t-outro{background:#8b8f86}.ag-ev.s-cancelado,.ag-ev.s-faltou{opacity:.45;text-decoration:line-through}
-  .ag-ev.s-confirmado::after{content:"✓";position:absolute;right:6px;top:4px;font-weight:700}
+  .ag-ev.c-cinza{background:#8f958b}.ag-ev.c-amarelo{background:#f0c93d;color:#2a2410}.ag-ev.c-verde{background:#2f7d32}
+  .ag-ev.c-feito{background:#1f3d1c}.ag-ev.c-pessoal{background:#d9dcd5;color:#2b3029}
+  .ag-ev.c-verde::after,.ag-ev.c-feito::after{content:"✓";position:absolute;right:6px;top:4px;font-weight:700}
+  .ag-leg{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--suave);margin:2px 0 6px}
+  .ag-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
   .ag-ev.remarcar{outline:2px solid #e0794a}
   .ag-sem{margin-top:8px}
   .ag-faixa{display:block;width:100%;border:0;border-radius:8px;padding:6px 10px;margin:4px 0;background:#e9e4d8;color:#3d4338;text-align:left;font:600 13.5px "Bricolage Grotesque",sans-serif;cursor:pointer}
@@ -727,6 +729,7 @@
       </div>
       <b id="ag-titulo" style="display:block;margin:6px 0 2px;font-size:17px"></b>
       <p class="aviso" id="ag-google" style="margin:0 0 8px"></p>
+      <div class="ag-leg"><span><i style="background:#8f958b"></i>Agendado</span><span><i style="background:#f0c93d"></i>A confirmar</span><span><i style="background:#2f7d32"></i>Confirmado</span><span><i style="background:#1f3d1c"></i>Realizado</span></div>
       <div id="ag-corpo"></div>
       <details class="av-det" id="ag-cfg-box" style="margin-top:16px"><summary>⚙️ Horários de atendimento e durações</summary><div id="ag-cfg"></div></details>
     </div>
@@ -4086,7 +4089,18 @@ const isoSomar = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(
 const minDe = h => { const [a, b] = h.split(":").map(Number); return a * 60 + b; };
 const hDe = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 const inicioSemanaDe = iso => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return hojeISO(d); };
-function eventosDoDia(dia){ return ag.eventos.filter(e => e.diaTodo ? (e.data <= dia && dia <= (e.ate || e.data)) : e.data === dia); }
+const AG_ESTADO_COR = { cinza: "#8f958b", amarelo: "#f0c93d", verde: "#2f7d32", feito: "#1f3d1c", pessoal: "#d9dcd5" };
+// Val confirma no dia útil anterior (segunda → sexta)
+function diaConfirmar(data){ const d = new Date(data + "T12:00:00"); do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6); return hojeISO(d); }
+function fimDoEvento(e){ return new Date(e.data + "T" + e.hora + ":00").getTime() + e.dur * 60000; }
+function estadoEv(e){
+  if (e.tipo === "pessoal" || e.tipo === "outro" || e.diaTodo) return "pessoal";
+  if (e.status === "realizado") return "feito";
+  if (e.status === "confirmado") return "verde";
+  return hojeISO() >= diaConfirmar(e.data) ? "amarelo" : "cinza";
+}
+const AG_ESTADO_TXT = { cinza: "Agendado", amarelo: "A confirmar", verde: "Confirmado", feito: "Realizado", pessoal: "" };
+function eventosDoDia(dia){ return ag.eventos.filter(e => e.status !== "cancelado" && e.status !== "faltou").filter(e => e.diaTodo ? (e.data <= dia && dia <= (e.ate || e.data)) : e.data === dia); }
 function faixasHTML(dia){ return eventosDoDia(dia).filter(e => e.diaTodo).map(e => `<button type="button" class="ag-faixa" data-ev="${e.id}">📌 ${esc(e.titulo || "Compromisso")}${e.ate && e.ate !== e.data ? ` · até ${dataBR(e.ate).slice(0,5)}` : " · dia inteiro"}</button>`).join(""); }
 function tituloEv(e){ return e.pid || e.nome ? (e.nome || "Paciente") : (e.titulo || AG_NOMES[e.tipo]); }
 async function carregarAgenda(forcar){
@@ -4126,8 +4140,8 @@ function desenharAgenda(){
   for (const e of ord){
     const top = (minDe(e.hora) - ini) * PX, alt = Math.max(22, e.dur * PX - 3);
     const larg = `calc((100% - 50px) / ${nc})`;
-    h += `<button type="button" class="ag-ev t-${e.tipo} s-${e.status}${e.pedeRemarcar ? " remarcar" : ""}" data-ev="${e.id}" style="top:${top + 1}px;height:${alt}px;left:calc(48px + ${larg} * ${e._c});width:calc(${larg} - 2px);right:auto">
-      <b>${esc(tituloEv(e))}</b><span>${esc(e.hora)}–${hDe(minDe(e.hora) + e.dur)} · ${AG_NOMES[e.tipo]}${e.modo === "online" ? " · online" : ""}${e.cal ? " · 🔬" : ""}${e.pedeRemarcar ? " · pediu remarcar" : ""}</span></button>`;
+    h += `<button type="button" class="ag-ev c-${estadoEv(e)}${e.pedeRemarcar ? " remarcar" : ""}" data-ev="${e.id}" style="top:${top + 1}px;height:${alt}px;left:calc(48px + ${larg} * ${e._c});width:calc(${larg} - 2px);right:auto">
+      <b>${esc(tituloEv(e))}</b><span>${esc(e.hora)}–${hDe(minDe(e.hora) + e.dur)} · ${AG_NOMES[e.tipo]}${AG_ESTADO_TXT[estadoEv(e)] ? " · " + AG_ESTADO_TXT[estadoEv(e)] : ""}${e.modo === "online" ? " · online" : ""}${e.cal ? " · 🔬" : ""}${e.pedeRemarcar ? " · pediu remarcar" : ""}</span></button>`;
   }
   $("ag-corpo").innerHTML = h + `</div>`;
   $("ag-corpo").querySelectorAll(".ag-vago").forEach(b => b.onclick = () => abrirEvento(null, { data: ag.dia, hora: b.dataset.hora }));
@@ -4142,7 +4156,7 @@ function desenharSemana(){
     const ocup = evs.filter(e => e.status !== "cancelado" && e.status !== "faltou").length;
     if (!todos.length && !(ag.cfg && ag.cfg.dias[d.getDay()])) continue;
     h += `<div class="ag-sem-dia"><h3 class="${dia === hojeISO() ? "hoje" : ""}"><button type="button" class="link-dia" data-dia="${dia}" style="all:unset;cursor:pointer">${DIAS_CURTO[d.getDay()]} ${dataBR(dia).slice(0,5)}${dia === hojeISO() ? " · hoje" : ""}</button><span class="aviso" style="font-weight:400">${ocup ? ocup + " agendamento" + (ocup > 1 ? "s" : "") : "livre"}</span></h3>
-      ${faixasHTML(dia)}${evs.map(e => `<button type="button" class="ag-item" data-ev="${e.id}" style="${e.status === "cancelado" || e.status === "faltou" ? "opacity:.5;text-decoration:line-through" : ""}"><i style="background:${AG_COR[e.tipo]}"></i><span style="flex:1"><b>${esc(e.hora)}</b> · ${esc(tituloEv(e))}<br><small class="aviso">${AG_NOMES[e.tipo]}${e.modo === "online" ? " · online" : ""}${e.cal ? " · 🔬 calorimetria" : ""} · ${AG_ST[e.status]}${e.pedeRemarcar ? " · ⚠️ pediu remarcar" : ""}</small></span></button>`).join("") || (todos.length ? "" : `<button type="button" class="ag-item" data-novo="${dia}" style="background:transparent;border:1.5px dashed var(--linha);justify-content:center;color:var(--suave)">+ agendar</button>`)}</div>`;
+      ${faixasHTML(dia)}${evs.map(e => `<button type="button" class="ag-item" data-ev="${e.id}"><i style="background:${AG_ESTADO_COR[estadoEv(e)]}"></i><span style="flex:1"><b>${esc(e.hora)}</b> · ${esc(tituloEv(e))}<br><small class="aviso">${AG_NOMES[e.tipo]}${e.modo === "online" ? " · online" : ""}${e.cal ? " · 🔬 calorimetria" : ""}${AG_ESTADO_TXT[estadoEv(e)] ? " · " + AG_ESTADO_TXT[estadoEv(e)] : ""}${e.pedeRemarcar ? " · ⚠️ pediu remarcar" : ""}</small></span></button>`).join("") || (todos.length ? "" : `<button type="button" class="ag-item" data-novo="${dia}" style="background:transparent;border:1.5px dashed var(--linha);justify-content:center;color:var(--suave)">+ agendar</button>`)}</div>`;
   }
   $("ag-corpo").innerHTML = h + `</div>`;
   $("ag-corpo").querySelectorAll("[data-ev]").forEach(b => b.onclick = () => abrirEvento(ag.eventos.find(e => e.id === b.dataset.ev)));
@@ -4159,7 +4173,7 @@ function desenharMes(){
     const evs = eventosDoDia(dia).filter(e => e.status !== "cancelado" && e.status !== "faltou").sort((a, b) => (a.diaTodo ? "0" : a.hora).localeCompare(b.diaTodo ? "0" : b.hora));
     const vis = evs.slice(0, 3);
     h += `<button type="button" class="ag-cel${dia.slice(0, 7) !== mes ? " fora" : ""}${dia === hojeISO() ? " hoje" : ""}" data-dia="${dia}" aria-label="${dataBR(dia)}: ${evs.length} agendamento(s)"><b>${Number(dia.slice(8))}</b>
-      ${vis.map(e => `<span class="${e.tipo === "pessoal" || e.tipo === "outro" ? "cinza" : ""}" style="${e.tipo === "pessoal" || e.tipo === "outro" ? "" : `background:${AG_COR[e.tipo]};${e.tipo === "bio" ? "color:#1f2a1e" : ""}`}" title="${esc((e.diaTodo ? "" : e.hora + " ") + tituloEv(e))}">${e.diaTodo ? "📌" : ""}${esc(tituloEv(e).split(" ")[0])}</span>`).join("")}
+      ${vis.map(e => { const st = estadoEv(e); return `<span style="background:${AG_ESTADO_COR[st]};${st === "amarelo" || st === "pessoal" ? "color:#2a2410" : ""}" title="${esc((e.diaTodo ? "" : e.hora + " ") + tituloEv(e))}">${e.diaTodo ? "📌" : ""}${esc(tituloEv(e).split(" ")[0])}</span>`; }).join("")}
       ${evs.length > 3 ? `<em>+${evs.length - 3}</em>` : ""}</button>`;
   }
   $("ag-corpo").innerHTML = h + `</div>`;
@@ -4191,15 +4205,19 @@ function abrirEvento(e, pre){
         <label style="margin:0">De<input id="ag-data" class="campo" type="date" value="${esc(e.data)}"></label>
         <label style="margin:0">Até<input id="ag-ate" class="campo" type="date" value="${esc(e.ate || e.data)}"></label>
         <input id="ag-hora" type="hidden" value="00:00"><input id="ag-dur" type="hidden" value="1440"></div>` :
-      `<div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1.1fr) minmax(0,.8fr);gap:8px;margin-top:6px">
-        <label style="margin:0">Data<input id="ag-data" class="campo" type="date" value="${esc(e.data)}"></label>
-        <label style="margin:0">Hora<input id="ag-hora" class="campo" type="time" value="${esc(e.hora)}"></label>
-        <label style="margin:0">Minutos<input id="ag-dur" class="campo" type="number" min="5" max="1440" step="5" value="${e.dur}"></label>
-      </div>`}
+      `<label style="margin:6px 0 0">Data<input id="ag-data" class="campo" type="date" value="${esc(e.data)}"></label>
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:6px">
+        <label style="margin:0">Início<input id="ag-hora" class="campo" type="time" value="${esc(e.hora)}"></label>
+        <label style="margin:0">Término<input id="ag-fim" class="campo" type="time" value="${hDe(Math.min(minDe(e.hora) + e.dur, 24 * 60 - 1))}"></label>
+      </div><p class="aviso" id="ag-durtxt" style="margin:2px 0 0">${e.dur} min</p>`}
       ${e.tipo === "primeira" || e.tipo === "encontro" ? `<div class="ag-chips" role="group" aria-label="Modo"><button type="button" data-modo="presencial" class="${e.modo !== "online" ? "ativa" : ""}">🏥 Presencial</button><button type="button" data-modo="online" class="${e.modo === "online" ? "ativa" : ""}">💻 Online</button></div>
         <label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" id="ag-cal" ${e.cal ? "checked" : ""}> 🔬 Com calorimetria</label>` : ""}
       ${e.tipo === "bio" ? `<div class="ag-chips" role="group" aria-label="Bioimpedância"><button type="button" data-biot="bonus" class="${e.bioTipo !== "avulsa" ? "ativa" : ""}">🎁 Bônus</button><button type="button" data-biot="avulsa" class="${e.bioTipo === "avulsa" ? "ativa" : ""}">Avulsa (paga)</button></div>` : ""}
-      ${novo ? "" : `<label>Situação</label><div class="ag-chips" role="group" aria-label="Situação">${Object.keys(AG_ST).map(k => `<button type="button" data-st="${k}" class="${e.status === k ? "ativa" : ""}">${AG_ST[k]}</button>`).join("")}</div>`}
+      ${temPac ? `<label>Situação</label><div class="ag-chips" role="group" aria-label="Situação">
+        <button type="button" data-st="agendado" class="${e.status !== "confirmado" && e.status !== "realizado" ? "ativa" : ""}">🟡 Não confirmado</button>
+        <button type="button" data-st="confirmado" class="${e.status === "confirmado" ? "ativa" : ""}">🟢 Confirmado</button>
+        ${!novo && Date.now() >= fimDoEvento(e) ? `<button type="button" data-st="realizado" class="${e.status === "realizado" ? "ativa" : ""}">✓ Realizado</button>` : ""}</div>
+        <p class="aviso" style="margin:2px 0 0">Confirmação no dia útil anterior: ${dataBR(diaConfirmar(e.data)).slice(0,5)}.</p>` : ""}
       ${e.pedeRemarcar ? `<div class="erro" style="margin:6px 0">⚠️ O paciente pediu para remarcar este horário.</div>` : ""}
       <label for="ag-obs">Observação</label><textarea id="ag-obs" class="campo" rows="2" maxlength="400">${esc(e.obs || "")}</textarea>
       <div id="ag-m-msg"></div>
@@ -4207,7 +4225,8 @@ function abrirEvento(e, pre){
       <div style="display:flex;gap:8px;margin-top:8px">${!novo && e.pid ? `<button type="button" class="btn btn-leve" id="ag-m-ficha" style="flex:1">Abrir ficha</button>` : ""}${novo ? "" : `<button type="button" class="btn btn-leve" id="ag-m-excluir" style="flex:1;color:#8a2323">Excluir</button>`}</div>`;
     const f = $("ag-folha");
     const lerCampos = () => {
-      e.data = $("ag-data").value; e.hora = $("ag-hora").value; e.dur = Number($("ag-dur").value) || e.dur; e.obs = $("ag-obs").value.trim();
+      e.data = $("ag-data").value; e.hora = $("ag-hora").value; e.obs = $("ag-obs").value.trim();
+      if ($("ag-fim")) { const d = minDe($("ag-fim").value || e.hora) - minDe(e.hora); if (d >= 5) e.dur = d; } else if ($("ag-dur")) e.dur = Number($("ag-dur").value) || e.dur;
       if ($("ag-cal")) e.cal = $("ag-cal").checked;
       if ($("ag-titulo-in")) e.titulo = $("ag-titulo-in").value.trim();
       if ($("ag-ate")) e.ate = $("ag-ate").value || e.data;
@@ -4216,6 +4235,11 @@ function abrirEvento(e, pre){
     const infoPac = () => { if (!$("ag-pac")) return; const nome = $("ag-pac").value.trim(), p = pacs.find(x => x.nome.toLowerCase() === nome.toLowerCase());
       $("ag-pac-info").textContent = !nome ? "" : p ? `✓ Ligado à ficha · ${({ start:"Start", premium:"Premium", adefinir:"A definir", intermediario:"Intermediário" })[p.plano] || p.plano}` : "Paciente ainda sem ficha no app (fica só com o nome). Cadastre depois para ligar."; };
     if ($("ag-pac")) { $("ag-pac").oninput = infoPac; infoPac(); }
+    if ($("ag-fim")) {
+      const durAtual = () => minDe($("ag-fim").value || "00:00") - minDe($("ag-hora").value || "00:00");
+      $("ag-hora").oninput = () => { if ($("ag-hora").value) $("ag-fim").value = hDe(Math.min(minDe($("ag-hora").value) + e.dur, 24 * 60 - 1)); $("ag-durtxt").textContent = durAtual() + " min"; };
+      $("ag-fim").oninput = () => { const d = durAtual(); if (d >= 5) e.dur = d; $("ag-durtxt").textContent = d >= 5 ? d + " min" : "⚠️ o término precisa ser depois do início"; };
+    }
     if ($("ag-diatodo")) $("ag-diatodo").onchange = () => { lerCampos(); e.diaTodo = $("ag-diatodo").checked; if (e.diaTodo){ e.hora = "00:00"; e.dur = 1440; e.ate = e.ate || e.data; } else { e.hora = proximoLivre(e.data); e.dur = 60; } desenhar(); };
     f.querySelectorAll("[data-tipo]").forEach(b => b.onclick = () => { lerCampos(); const ant = e.tipo; e.tipo = b.dataset.tipo; if (e.tipo !== "pessoal" && e.tipo !== "outro" && e.diaTodo){ e.diaTodo = false; e.hora = proximoLivre(e.data); } const pd = t => (ag.cfg && ag.cfg.dur[t]) || ({ primeira: 90, encontro: 60, bio: 15 })[t] || 60; if (e.dur === pd(ant)) e.dur = pd(e.tipo); desenhar(); });
     f.querySelectorAll("[data-modo]").forEach(b => b.onclick = () => { lerCampos(); e.modo = b.dataset.modo; desenhar(); });

@@ -1,1 +1,1 @@
-Agenda: visão mensal e compromissos de dia inteiro (feriados, férias)
+Agenda: horário de término editável e cores por confirmação (cinza, amarelo, verde)
