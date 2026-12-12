@@ -49,7 +49,7 @@ function limparPaciente(b) {
     // pacote: Start = 1 encontro; Premium = 2, 6 ou 12 encontros
     // Premium: 2, 6, 12 ou personalizado (1 a 60)
     // Premium com 0 encontros = "A definir · Premium" (mantém as funções Premium)
-    encontros: plano === "premium" && b.parceiro ? 0 : plano === "premium" ? (Number.isInteger(Number(b.encontros)) && Number(b.encontros) >= 0 && Number(b.encontros) <= 60 && b.encontros !== null && b.encontros !== "" ? Number(b.encontros) : 2) : plano === "intermediario" ? 3 : plano === "adefinir" ? 0 : 1,
+    encontros: plano === "premium" && b.parceiro ? 0 : plano === "premium" ? (Number.isInteger(Number(b.encontros)) && Number(b.encontros) >= 0 && Number(b.encontros) <= 60 && b.encontros !== null && b.encontros !== "" ? Number(b.encontros) : 2) : plano === "intermediario" ? 3 : plano === "adefinir" ? 0 : (Number.isInteger(Number(b.encontros)) && Number(b.encontros) >= 1 && Number(b.encontros) <= 60 ? Number(b.encontros) : 1),   // Start: 1 ou personalizado
     incluso: plano === "premium" ? txt(b.incluso, 140).trim() : "",
     ...limparPagamento(b),
     injetaveis: limparInjetaveis(b.injetaveis),
@@ -180,7 +180,7 @@ function limparHistorico(lista, antigo) {
     const n = Number(h && h.encontros);
     const realizados = [...new Set((Array.isArray(h && h.realizados) ? h.realizados : []).filter(data))].sort().slice(-60);
     return {
-      plano, encontros: plano === "premium" ? (Number.isInteger(n) && n >= 1 && n <= 60 ? n : 2) : plano === "intermediario" ? 3 : 1,
+      plano, encontros: plano === "premium" ? (Number.isInteger(n) && n >= 1 && n <= 60 ? n : 2) : plano === "intermediario" ? 3 : (Number.isInteger(n) && n >= 1 && n <= 60 ? n : 1),
       incluso: plano === "premium" ? txt(h.incluso, 140).trim() : "",
       bonus: (Array.isArray(h.bonus) ? h.bonus : []).slice(0, 10).map((x) => ({ indicado: txt(x && x.indicado, 40).trim(), data: data(x && x.data) ? x.data : null })),
       ...limparPagamento(h),
@@ -648,7 +648,7 @@ async function montarBackup(env, comInternos) {
   const dados = {};
   for (const k of await listarTudo(env, "")) {
     const pre = k.name.split(":")[0];
-    if (pre === "bkp" || pre === "ver" || pre === "iakey" || pre === "iaq" || pre === "img" || pre === "gcal" || pre === "gstate") continue;   // fotos ficam fora do backup em texto (pesadas)   // a chave da IA nunca sai do servidor
+    if (pre === "bkp" || pre === "ver" || pre === "iakey" || pre === "iaq" || pre === "img" || pre === "gcal" || pre === "gstate" || pre === "sec") continue;   // fotos ficam fora do backup em texto (pesadas)   // a chave da IA nunca sai do servidor
     if (!comInternos && (pre === "sub" || pre === "adm")) continue;   // inscrições de notificação: não vão para fora
     const v = await env.SUBS.get(k.name);
     let val = v; try { val = JSON.parse(v); } catch (e) {}
@@ -769,6 +769,68 @@ async function tokenValido(req, env) {
   try { return JSON.parse(new TextDecoder().decode(b64uDecode(corpo))).exp > Date.now(); } catch { return false; }
 }
 
+
+/* ===================== ACESSO DA RECEPÇÃO (Val) =====================
+   /secretaria · senha própria (definida pelo Dr. no painel) · só agenda e cadastro básico de paciente.
+   Não vê financeiro, avaliações, condições de saúde, conversas, configurações; não marca "realizado". */
+async function hashSenha(senha, sal) { return b64uEncode(new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(sal + ":" + senha)))); }
+async function secCfg(env) { return (await env.SUBS.get("sec:cfg", "json")) || null; }
+async function secToken(env, cfg) {
+  const corpo = b64uEncode(te.encode(JSON.stringify({ exp: Date.now() + 30 * 86400000, papel: "sec" })));
+  return corpo + "." + (await hmacB64("sec:" + env.ADMIN_SENHA + ":" + cfg.v, corpo));
+}
+async function secValido(req, env) {
+  const cfg = await secCfg(env); if (!cfg || !env.ADMIN_SENHA) return false;
+  const t = (req.headers.get("authorization") || "").replace(/^Bearer /, ""), [corpo, sig] = t.split(".");
+  if (!corpo || !sig || !iguais(sig, await hmacB64("sec:" + env.ADMIN_SENHA + ":" + cfg.v, corpo))) return false;
+  try { return JSON.parse(new TextDecoder().decode(b64uDecode(corpo))).exp > Date.now(); } catch { return false; }
+}
+const ocultarPessoal = (e) => (e.tipo === "pessoal" || e.tipo === "outro") ? { id: e.id, data: e.data, hora: e.hora, dur: e.dur, tipo: e.tipo, titulo: "Ocupado", diaTodo: e.diaTodo, ate: e.ate, status: e.status, origem: e.origem, travado: true } : { ...e, gid: undefined };
+async function rotaSec(env, p, req, url) {
+  if (p === "/api/sec/login" && req.method === "POST") {
+    const b = await req.json().catch(() => ({}));
+    await new Promise((r) => setTimeout(r, 400));
+    const cfg = await secCfg(env);
+    if (!cfg || typeof b.senha !== "string" || !iguais(await hashSenha(b.senha, cfg.sal), cfg.hash)) return json({ erro: "senha incorreta" }, 401);
+    return json({ token: await secToken(env, cfg) });
+  }
+  if (!(await secValido(req, env))) return json({ erro: "não autorizado" }, 401);
+  if (p === "/api/sec/pacientes" && req.method === "GET") {
+    const out = [];
+    for (const { id, m } of await listarPacs(env)) out.push({ id, nome: m.nome, plano: m.plano, retorno: m.retorno, hora: m.hora, conf: m.conf });
+    return json({ pacientes: out });
+  }
+  if (p === "/api/sec/paciente" && req.method === "POST") {   // cadastro básico: só o nome (o resto o Dr. completa)
+    const b = await req.json().catch(() => ({}));
+    const nome = txt(b.nome, 40).trim(); if (nome.length < 3) return json({ erro: "informe o nome completo" }, 400);
+    for (const { m } of await listarPacs(env)) if ((m.nome || "").trim().toLowerCase() === nome.toLowerCase()) return json({ erro: "já existe um paciente com esse nome" }, 409);
+    const pac = { id: novoId(), ...limparPaciente({ nome, plano: "adefinir" }), criado: Date.now(), atualizado: Date.now(), cadastradoPor: "recepção" };
+    await salvarPac(env, pac);
+    return json({ ok: true, paciente: { id: pac.id, nome: pac.nome, plano: pac.plano } });
+  }
+  if (p === "/api/sec/agenda") {
+    if (req.method === "GET") {
+      const r = await rotaAgenda(env, "/api/admin/agenda", req, {}, url); const d = await r.json();
+      return json({ eventos: d.eventos.map(ocultarPessoal), cfg: d.cfg });
+    }
+    const b = await req.json().catch(() => ({}));
+    const lista = await lerAgenda(env);
+    const alvo = b.acao === "excluir" ? lista.find((e) => e.id === b.id) : b.ev && b.ev.id ? lista.find((e) => e.id === b.ev.id) : null;
+    if (alvo && (alvo.tipo === "pessoal" || alvo.tipo === "outro")) return json({ erro: "Esse horário é um compromisso do Dr. Matheus." }, 403);
+    if (alvo && alvo.status === "realizado") return json({ erro: "Esse atendimento já foi realizado." }, 403);
+    if (b.acao === "salvar") {
+      if (!b.ev || ["pessoal", "outro"].includes(b.ev.tipo)) return json({ erro: "A recepção agenda só consultas, encontros e bioimpedâncias." }, 403);
+      if (b.ev.status === "realizado") b.ev.status = alvo ? alvo.status : "agendado";
+      if (alvo) { b.ev.cal = b.ev.cal; }
+      const r = await rotaAgenda(env, "/api/admin/agenda", req, { acao: "salvar", ev: b.ev }, url); const d = await r.json();
+      if (d.evento) d.evento = ocultarPessoal(d.evento);
+      return json(d, r.status);
+    }
+    if (b.acao === "excluir") return await rotaAgenda(env, "/api/admin/agenda", req, { acao: "excluir", id: b.id }, url);
+    return json({ erro: "ação inválida" }, 400);
+  }
+  return json({ erro: "não encontrado" }, 404);
+}
 /* ---------- API ---------- */
 async function api(req, env, url) {
   const p = url.pathname;
@@ -934,6 +996,7 @@ async function api(req, env, url) {
     if (url.searchParams.get("formato") === "drive") return json({ pasta: partesBR(Date.now()).iso, arquivos: arquivosDrive(bk) });
     return new Response(JSON.stringify(bk), { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
   }
+  if (p.startsWith("/api/sec/")) return await rotaSec(env, p, req, url);   // recepção (Val)
   if (req.method !== "POST" && !((p === "/api/admin/pacientes" || p === "/api/admin/avisos" || p === "/api/admin/financeiro" || p === "/api/admin/catalogo" || p === "/api/admin/taxas" || p === "/api/admin/ia" || p === "/api/admin/ia-conversas" || p === "/api/admin/bios" || p === "/api/admin/agenda") && req.method === "GET")) return json({ erro: "método não permitido" }, 405);
 
   // ----- painel -----
@@ -1090,6 +1153,17 @@ Regras: use ponto como separador decimal; altura em metros (ex.: 1.75); se um va
     }
     { const r = await rotaAgenda(env, p, req, b, url); if (r) return r; }
     if (p.startsWith("/api/admin/google/")) { const r = await rotaGoogle(env, p, req, url, true); if (r) return r; }
+    if (p === "/api/admin/secretaria") {
+      const cfg = await secCfg(env);
+      if (b.remover === true) { await env.SUBS.delete("sec:cfg"); return json({ ativo: false }); }
+      if (typeof b.senha === "string") {
+        if (b.senha.length < 6) return json({ erro: "a senha precisa ter pelo menos 6 caracteres" }, 400);
+        const sal = novoId() + novoId();
+        await env.SUBS.put("sec:cfg", JSON.stringify({ sal, hash: await hashSenha(b.senha, sal), v: ((cfg && cfg.v) || 0) + 1, em: Date.now() }));
+        return json({ ativo: true });
+      }
+      return json({ ativo: !!cfg, em: cfg ? cfg.em : null });
+    }
     if (p === "/api/admin/bios") {
       if (req.method === "POST") {   // marcar resultado como comentado
         if (!ID_RE.test(b.pid || "")) return json({ erro: "dados inválidos" }, 400);
@@ -1672,6 +1746,14 @@ export default {
         start_url: "/p/" + mM[1], scope: "/", display: "standalone", background_color: "#f4efe7", theme_color: "#274a24", lang: "pt-BR",
         icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png" }],
       }), { headers: { "content-type": "application/manifest+json", "cache-control": "no-store" } });
+    }
+    if (/^\/secretaria\/?$/.test(url.pathname)) {
+      const r = await env.ASSETS.fetch(new Request(new URL("/", url), req));
+      return new HTMLRewriter()
+        .on('link[rel="manifest"]', { element: (el) => el.setAttribute("href", "/painel.webmanifest") })
+        .on('meta[name="apple-mobile-web-app-title"]', { element: (el) => el.setAttribute("content", "Agenda MH") })
+        .on("title", { element: (el) => el.setInnerContent("Agenda · Recepção MH") })
+        .transform(new Response(r.body, { status: r.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } }));
     }
     if (/^\/painel\/?$/.test(url.pathname)) {
       const r = await env.ASSETS.fetch(new Request(new URL("/", url), req));

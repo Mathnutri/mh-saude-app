@@ -1,1 +1,2 @@
-Agenda: realizado não conta duas vezes no pacote
+Start com número personalizado de encontros
+Acesso da recepção (Val) em /secretaria — defina a senha no painel

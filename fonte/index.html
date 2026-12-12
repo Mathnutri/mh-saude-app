@@ -559,6 +559,9 @@
   .ag-chips button{border:1.5px solid var(--linha);background:#fff;border-radius:999px;padding:7px 12px;font:600 13.5px "Bricolage Grotesque",sans-serif;color:var(--texto);cursor:pointer}
   .ag-chips button.ativa{background:var(--verde);border-color:var(--verde);color:#f4efe7}
 
+  /* Recepção (Val): só a agenda */
+  body.modo-sec .ag-voltar,body.modo-sec #ag-google,body.modo-sec #ag-cfg-box,body.modo-sec #ag-m-ficha{display:none!important}
+  body.modo-sec main{max-width:900px}
   /* Painel em tela grande: 1/3 agenda + 2/3 pacientes */
   @media (min-width: 1000px){
     body.pn-largo main{max-width:1500px}
@@ -674,6 +677,12 @@
           <small class="pg-tit" style="display:block;margin-top:14px">🗑️ Lixeira · pacientes excluídos (90 dias)</small>
           <div id="seg-lixeira"><p class="aviso" style="margin:4px 0 0">Nenhum.</p></div>
         </details>
+        <details class="av-det" id="sec-box" style="margin-top:8px"><summary>👩‍💼 Acesso da recepção (Val)</summary>
+          <p class="aviso" style="margin:8px 0" id="sec-status">Carregando…</p>
+          <p class="aviso" style="margin:0 0 8px">Link da Val: <b>app.nutrimatheushenrique.com.br/secretaria</b><br>Ela vê só a agenda: agenda, remarca e cadastra paciente novo (só o nome). Não vê financeiro, avaliações, condições, conversas nem seus compromissos pessoais (aparecem como “Ocupado”).</p>
+          <label for="sec-senha">Senha da recepção</label><input id="sec-senha" class="campo" type="text" autocomplete="off" placeholder="Mínimo 6 caracteres">
+          <div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-verde" id="sec-salvar" type="button" style="flex:1">Salvar senha</button><button class="btn btn-leve" id="sec-remover" type="button">Remover acesso</button></div>
+        </details>
         <details class="av-det" id="ia-box" style="margin-top:8px"><summary>✨ Assistente com IA (Premium)</summary>
           <p class="aviso" id="ia-cfg-status" style="margin:8px 0">Carregando…</p>
           <label for="ia-chave">Chave da API da Anthropic</label>
@@ -785,9 +794,12 @@
         <h3 class="pe-h">🗓️ Cadastro, plano e consultas</h3>
       <label for="p-nome">Nome do paciente</label><input id="p-nome" class="campo" type="text">
       <label for="p-plano">Plano contratado</label>
-      <select id="p-plano"><option value="start">Start (1 encontro)</option><option value="premium">Premium</option><option value="premium-adefinir">A definir · Premium (mantém as funções Premium)</option><option value="parceiro">🤝 Parceiro (tudo do Premium, sem pacote)</option><option value="adefinir">A definir (decidir na próxima consulta)</option></select>
+      <select id="p-plano"><option value="start">Start</option><option value="premium">Premium</option><option value="premium-adefinir">A definir · Premium (mantém as funções Premium)</option><option value="parceiro">🤝 Parceiro (tudo do Premium, sem pacote)</option><option value="adefinir">A definir (decidir na próxima consulta)</option></select>
       <label id="p-app-box" class="app-extra oculto"><input type="checkbox" id="p-app"><span><b>✨ Incluir o App Premium</b><small>Libera as funções Premium do app (check-in semanal, suplementos, selos, comparativo de avaliações e protocolos de prova). O plano continua Start.</small></span></label>
       <label id="p-ia-box" class="app-extra oculto"><input type="checkbox" id="p-ia"><span><b>🤖 Liberar o Assistente com IA</b><small>Só para quem você escolher. Parceiros não têm (se pedirem, o app manda falar com você no WhatsApp).</small></span></label>
+      <div id="p-start-box" class="oculto"><label for="p-start-enc">Pacote Start</label>
+        <select id="p-start-enc"><option value="1">1 encontro (padrão)</option><option value="personalizado">Personalizado…</option></select>
+        <div id="p-start-pers" class="oculto" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="p-start-num" class="campo" type="number" inputmode="numeric" min="1" max="60" placeholder="Nº" style="width:90px"><span>encontros</span></div></div>
       <div id="p-pacote-box" class="oculto"><label for="p-encontros">Pacote Premium</label>
         <select id="p-encontros"><option value="2">2 encontros</option><option value="6">6 encontros</option><option value="12">12 encontros</option><option value="personalizado">Personalizado…</option></select>
         <div id="p-enc-pers" class="oculto" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="p-enc-num" class="campo" type="number" inputmode="numeric" min="1" max="60" placeholder="Nº" style="width:90px"><span>encontros</span></div>
@@ -954,7 +966,8 @@
 <script>
 /* Atualização automática: ao voltar para o app, confere se há versão nova */
 const APP_VERSAO = "__VERSAO__";
-const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname);
+const MODO_SEC = /^\/secretaria\/?$/.test(location.pathname);   // agenda da recepção (Val)
+const MODO_PAINEL = /^\/painel\/?$/.test(location.pathname) || MODO_SEC;
 (function(){ const m = location.hash.match(/^#p=([a-z0-9]{12})$/); if (m) location.replace("/p/" + m[1]); })();
 const PID_URL = (location.pathname.match(/^\/p\/([a-z0-9]{12})\/?$/) || [])[1] || null;
 if (PID_URL) { try { localStorage.setItem("mh-paciente-id", JSON.stringify(PID_URL)); } catch(e){} }
@@ -2101,13 +2114,14 @@ async function excluirProtocolo(){
 }
 
 /* ---- Painel do nutricionista (#painel) ---- */
-const CHAVE_ADMIN = "mh-admin-token", CHAVE_PID = "mh-paciente-id";
+const CHAVE_ADMIN = MODO_SEC ? "mh-sec-token" : "mh-admin-token", CHAVE_PID = "mh-paciente-id";
 let pacienteAtual = null, listaPacientes = [];
 const ordemAlfa = (a, b) => (a.nome || "").trim().localeCompare((b.nome || "").trim(), "pt-BR", { sensitivity: "base", ignorePunctuation: true });   // A–Z sem ligar para acento e maiúscula
 const BASE_APP = location.origin + "/";
 const linkPaciente = id => location.origin + "/p/" + id;
 
 async function apiAdmin(caminho, corpo){
+  if (MODO_SEC) caminho = caminho.replace(/^\/api\/admin\/(agenda|pacientes)/, "/api/sec/$1");
   const r = await fetch(caminho, {
     method: corpo ? "POST" : "GET",
     headers: Object.assign({ authorization: "Bearer " + (lerJSON(CHAVE_ADMIN) || "") }, corpo ? { "content-type":"application/json" } : {}),
@@ -2120,7 +2134,7 @@ async function apiAdmin(caminho, corpo){
 }
 const telaLarga = () => window.matchMedia("(min-width: 1000px)").matches;
 function mostrarPn(qual){
-  const dupla = telaLarga() && (qual === "pn-lista" || qual === "pn-agenda");
+  const dupla = !MODO_SEC && telaLarga() && (qual === "pn-lista" || qual === "pn-agenda");
   ["pn-login","pn-lista","pn-edicao","pn-fin","pn-agenda"].forEach(id => $(id).classList.toggle("oculto", dupla ? !(id === "pn-lista" || id === "pn-agenda") : id !== qual));
   $("pn-home").classList.toggle("dupla", dupla);
   if (dupla && typeof carregarAgenda === "function" && $("pn-agenda").dataset.ok !== "1") { $("pn-agenda").dataset.ok = "1"; setTimeout(() => carregarAgenda(), 0); }
@@ -2130,19 +2144,31 @@ if (MODO_PAINEL) document.body.classList.add("pn-largo");
 window.addEventListener("resize", () => { if (!MODO_PAINEL) return; const vis = id => !$(id).classList.contains("oculto"); if (vis("pn-lista") || vis("pn-agenda")) { const d = telaLarga(); if (d !== $("pn-home").classList.contains("dupla")) mostrarPn(vis("pn-lista") ? "pn-lista" : "pn-agenda"); } });
 function abrirPainel(){
   mostrarAba("painel");
+  if (MODO_SEC) return abrirSec();
   if (!lerJSON(CHAVE_ADMIN)){ mostrarPn("pn-login"); setTimeout(() => $("pn-senha").focus(), 50); return; }
   mostrarPn("pn-lista"); carregarLista(); carregarBiosPainel();
 }
 $("pn-form-login").onsubmit = async e => {
   e.preventDefault(); $("pn-erro").textContent = "Entrando…";
   try {
-    const r = await fetch("/api/admin/login", { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify({ senha: $("pn-senha").value }) });
+    const r = await fetch(MODO_SEC ? "/api/sec/login" : "/api/admin/login", { method:"POST", headers:{ "content-type":"application/json" }, body: JSON.stringify({ senha: $("pn-senha").value }) });
     const d = await r.json();
     if (!r.ok) { $("pn-erro").textContent = d.erro || "Não consegui entrar."; return; }
     gravarJSON(CHAVE_ADMIN, d.token); $("pn-senha").value = ""; $("pn-erro").textContent = "";
     abrirPainel();
   } catch(err){ $("pn-erro").textContent = "Sem conexão com o servidor."; }
 };
+function abrirSec(){
+  document.body.classList.add("modo-sec");
+  if (!lerJSON(CHAVE_ADMIN)){
+    $("pn-login").querySelector("h2").textContent = "Agenda · Recepção";
+    $("pn-login").querySelector(".aviso").textContent = "Entre com a senha da recepção.";
+    mostrarPn("pn-login"); setTimeout(() => $("pn-senha").focus(), 50); return;
+  }
+  mostrarPn("pn-agenda"); carregarAgenda(true);
+  if (!$("sec-sair")) $("pn-agenda").insertAdjacentHTML("beforeend", `<button type="button" class="btn btn-leve" id="sec-sair" style="margin-top:14px;padding:0">Sair</button>`);
+  $("sec-sair").onclick = sairPainel;
+}
 function sairPainel(){ try { localStorage.removeItem(CHAVE_ADMIN); } catch(e){} abrirPainel(); }
 async function carregarLista(){
   $("pn-lista-aviso").textContent = "Carregando…";
@@ -2229,7 +2255,7 @@ async function abrirPaciente(id){
   $("p-conf").textContent = ""; $("pn-evolucao").classList.add("oculto"); $("pn-ia").classList.add("oculto");
   planoEnvio = undefined; $("pc-previa").innerHTML = ""; mostrarStatusCardapio(null);
   protocolosEdit = []; protEditIdx = null; $("pt-editor").classList.add("oculto"); $("pt-novo").classList.remove("oculto"); desenharProtocolosPainel();
-  $("p-plano").value = "start"; $("p-app").checked = false; $("p-ia").checked = false; $("p-supl").innerHTML = ""; $("p-meds").innerHTML = ""; $("p-encontros").value = "2"; $("p-enc-num").value = ""; $("p-incluso").value = ""; $("p-cal").checked = false; calDatasEdit = []; biosEdit = []; $("bio-box").open = false; desenharBios(); condEdit = []; $("p-alergia").value = ""; $("p-condobs").value = ""; $("cond-box").open = false; desenharCondicoes(); $("p-calinc").value = "1"; desenharHistorico(null); desenharAvaliacoesPainel(null); $("pa-previa").innerHTML = ""; avaliacaoPendente = null; bonusEdit = []; realizadosEdit = [hojeISO()]; desenharRealizados();   // novo cadastro: a consulta de hoje é o 1º encontro
+  $("p-plano").value = "start"; $("p-app").checked = false; $("p-ia").checked = false; $("p-supl").innerHTML = ""; $("p-meds").innerHTML = ""; $("p-start-enc").value = "1"; $("p-start-num").value = ""; $("p-encontros").value = "2"; $("p-enc-num").value = ""; $("p-incluso").value = ""; $("p-cal").checked = false; calDatasEdit = []; biosEdit = []; $("bio-box").open = false; desenharBios(); condEdit = []; $("p-alergia").value = ""; $("p-condobs").value = ""; $("cond-box").open = false; desenharCondicoes(); $("p-calinc").value = "1"; desenharHistorico(null); desenharAvaliacoesPainel(null); $("pa-previa").innerHTML = ""; avaliacaoPendente = null; bonusEdit = []; realizadosEdit = [hojeISO()]; desenharRealizados();   // novo cadastro: a consulta de hoje é o 1º encontro
   carregarFinanceiroForm(null);
   $("pn-titulo").textContent = "Novo paciente";
   desenharResumoPac(null); mostrarSecaoPac("acomp"); $("ver-box").classList.add("oculto");
@@ -2244,6 +2270,7 @@ async function abrirPaciente(id){
       $("p-nome").value = p.nome; $("p-plano").value = p.parceiro ? "parceiro" : p.plano === "premium" && p.encontros === 0 ? "premium-adefinir" : p.plano === "intermediario" ? "premium" : p.plano; $("p-app").checked = !!p.appPremium; $("p-ia").checked = !!p.ia; $("p-retorno").value = p.retorno && p.retorno > "1900" ? p.retorno : ""; $("p-semret").checked = !$("p-retorno").value; aplicarSemRetorno($("p-semret").checked, true);
       const padrao = [2,6,12].includes(p.encontros) || !p.encontros;
       $("p-encontros").value = padrao ? String(p.encontros || 2) : "personalizado"; $("p-enc-num").value = padrao ? "" : p.encontros;
+      const startPers = p.plano === "start" && p.encontros > 1; $("p-start-enc").value = startPers ? "personalizado" : "1"; $("p-start-num").value = startPers ? p.encontros : "";
       $("p-incluso").value = p.incluso || "";
       $("p-cal").checked = !!p.calorimetria; calDatasEdit = (p.calDatas || []).slice(); biosEdit = (p.bios || []).map(x => ({ ...x })); $("bio-box").open = biosEdit.length > 0; desenharBios();
       condEdit = (p.cond || []).slice(); $("p-alergia").value = p.alergia || ""; $("p-condobs").value = p.condObs || ""; $("cond-box").open = !!(condEdit.length || p.alergia || p.condObs); desenharCondicoes();
@@ -2589,6 +2616,8 @@ function checarSupl(){
 setInterval(checarSupl, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checarSupl(); });
 $("p-plano").onchange = () => { atualizarAppBox(); desenharRealizados(); };
+$("p-start-enc").onchange = () => { desenharRealizados(); if ($("p-start-enc").value === "personalizado") $("p-start-num").focus(); };
+$("p-start-num").oninput = () => desenharRealizados();
 $("p-encontros").onchange = () => { desenharRealizados(); if ($("p-encontros").value === "personalizado") $("p-enc-num").focus(); };
 $("p-enc-num").oninput = desenharRealizados;
 $("p-retorno").addEventListener("input", desenharRealizados);
@@ -2616,6 +2645,7 @@ function atualizarAppBox(){
 $("p-app").addEventListener("change", atualizarAppBox);
 function totalPacoteForm(){
   if (["adefinir","premium-adefinir","parceiro"].includes($("p-plano").value)) return 0;
+  if ($("p-plano").value === "start"){ if ($("p-start-enc").value !== "personalizado") return 1; const n = parseInt($("p-start-num").value, 10); return n >= 1 && n <= 60 ? n : 1; }
   if ($("p-plano").value !== "premium") return 1;
   if ($("p-encontros").value !== "personalizado") return Number($("p-encontros").value);
   const n = parseInt($("p-enc-num").value, 10);
@@ -2642,8 +2672,8 @@ function desenharHistorico(p){
 function editorHistorico(x, i){
   const pers = x.plano === "premium";
   return `<div class="hist-item hist-ed"><b>Editando o ${i+1}º acompanhamento</b>
-    <div style="display:flex;gap:8px;margin-top:8px"><select id="he-plano" style="flex:1"><option value="start" ${!pers ? "selected" : ""}>Start (1 encontro)</option><option value="premium" ${pers ? "selected" : ""}>Premium</option></select>
-    <input id="he-enc" class="campo ${pers ? "" : "oculto"}" type="number" inputmode="numeric" min="1" max="60" value="${pers ? x.encontros : 2}" style="width:80px" aria-label="Encontros"></div>
+    <div style="display:flex;gap:8px;margin-top:8px"><select id="he-plano" style="flex:1"><option value="start" ${!pers ? "selected" : ""}>Start</option><option value="premium" ${pers ? "selected" : ""}>Premium</option></select>
+    <input id="he-enc" class="campo" type="number" inputmode="numeric" min="1" max="60" value="${x.encontros || (pers ? 2 : 1)}" style="width:80px" aria-label="Encontros"><span style="align-self:center">encontros</span></div>
     <input id="he-valor" class="campo" inputmode="decimal" placeholder="Valor pago R$" value="${x.valor != null ? brl(x.valor) : ""}" style="margin-top:8px">
     <div id="he-pags" style="margin-top:6px"></div>
     <input id="he-inc" class="campo ${pers ? "" : "oculto"}" maxlength="140" placeholder="O que estava incluso (opcional)" value="${esc(x.incluso || "")}" style="margin-top:8px">
@@ -2658,7 +2688,7 @@ function editorHistorico(x, i){
 }
 function ligarEditorHistorico(i){
   const x = historicoEdit[i];
-  const lerCampos = () => { x.valor = lerReais($("he-valor").value); x.pagoEm = dataPagamento(x.pagamentos, x.pagoEm); x.plano = $("he-plano").value; const n = parseInt($("he-enc").value, 10); x.encontros = x.plano === "premium" ? (n >= 1 && n <= 60 ? n : 2) : 1; x.incluso = x.plano === "premium" ? $("he-inc").value.trim() : ""; };
+  const lerCampos = () => { x.valor = lerReais($("he-valor").value); x.pagoEm = dataPagamento(x.pagamentos, x.pagoEm); x.plano = $("he-plano").value; const n = parseInt($("he-enc").value, 10); x.encontros = n >= 1 && n <= 60 ? n : (x.plano === "premium" ? 2 : 1); x.incluso = x.plano === "premium" ? $("he-inc").value.trim() : ""; };
   x.pagamentos = pagamentosDe(x);
   desenharPagamentos($("he-pags"), x.pagamentos, () => lerReais($("he-valor").value), x.pagoEm || (x.realizados || [])[0] || null);
   $("he-valor").addEventListener("change", () => {
@@ -2702,6 +2732,8 @@ function desenharRealizados(){
   const padraoInc = { 2:"2 bioimpedâncias e 1 calorimetria", 6:"6 bioimpedâncias e 2 calorimetrias", 12:"12 bioimpedâncias e 3 calorimetrias" }[total];
   $("p-incluso").placeholder = padraoInc ? "Padrão: " + padraoInc : "Ex.: 4 bioimpedâncias e 1 calorimetria";
   $("p-pacote-box").classList.toggle("oculto", $("p-plano").value !== "premium");
+  $("p-start-box").classList.toggle("oculto", $("p-plano").value !== "start");
+  $("p-start-pers").classList.toggle("oculto", $("p-start-enc").value !== "personalizado");
   realizadosEdit.sort();
   $("rz-lista").innerHTML = realizadosEdit.length ? realizadosEdit.map((d,i) => `<span class="rz-chip">${i+1}º · ${dataBR(d).slice(0,5)}<button type="button" data-i="${i}" aria-label="Remover">×</button></span>`).join("") : `<span class="aviso" style="margin:0">Nenhum ainda.</span>`;
   resumoHistorico();
@@ -3830,6 +3862,10 @@ async function carregarIaPainel(){
     $("ia-ativo").checked = !!c.ativo; $("ia-limite").value = c.limite; $("ia-teto").value = c.tetoMes;
   } catch(e){ $("ia-cfg-status").textContent = "Não consegui carregar."; }
 }
+async function carregarSecPainel(){ try { const r = await apiAdmin("/api/admin/secretaria", {}); $("sec-status").textContent = r.ativo ? `✅ Acesso ativo${r.em ? " (senha definida em " + new Date(r.em).toLocaleDateString("pt-BR") + ")" : ""}.` : "Sem acesso ainda. Defina uma senha para a Val."; } catch(e){ $("sec-status").textContent = "Não consegui carregar."; } }
+$("sec-box").addEventListener("toggle", () => { if ($("sec-box").open) carregarSecPainel(); });
+$("sec-salvar").onclick = async () => { try { await apiAdmin("/api/admin/secretaria", { senha: $("sec-senha").value }); $("sec-senha").value = ""; await carregarSecPainel(); $("sec-status").insertAdjacentText("afterbegin", "✓ Senha salva. "); } catch(e){ $("sec-status").textContent = e.message; } };
+$("sec-remover").onclick = async () => { if (!confirm("Remover o acesso da recepção? A Val deixa de entrar na agenda.")) return; try { await apiAdmin("/api/admin/secretaria", { remover: true }); carregarSecPainel(); } catch(e){} };
 $("ia-box").addEventListener("toggle", () => { if ($("ia-box").open) carregarIaPainel(); });
 $("ia-salvar").onclick = async () => {
   const corpo = { ativo: $("ia-ativo").checked, limite: Number($("ia-limite").value), tetoMes: Number($("ia-teto").value) };
@@ -4208,6 +4244,7 @@ function proximoLivre(data){
   return exp[0];
 }
 function abrirEvento(e, pre){
+  if (e && e.travado){ alert("Este horário é um compromisso do Dr. Matheus."); return; }
   const novo = !e;
   e = e ? { ...e } : { tipo: "encontro", modo: "presencial", status: "agendado", data: (pre && pre.data) || ag.dia, hora: (pre && pre.hora) || proximoLivre((pre && pre.data) || ag.dia), pid: (pre && pre.pid) || null, nome: (pre && pre.nome) || "" };
   if (!e.dur) e.dur = (ag.cfg && ag.cfg.dur[e.tipo]) || (e.tipo === "primeira" ? 90 : e.tipo === "bio" ? 15 : 60);
@@ -4216,7 +4253,7 @@ function abrirEvento(e, pre){
   const desenhar = () => {
     const temPac = comPaciente(e.tipo);
     $("ag-folha").innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><h2 id="ag-m-tit" style="margin:0;font-size:20px">${novo ? "Novo agendamento" : "Agendamento"}</h2><button type="button" class="btn btn-leve" id="ag-m-fechar" aria-label="Fechar">✕</button></div>
-      <div class="ag-chips" role="group" aria-label="Tipo">${Object.keys(AG_NOMES).map(t => `<button type="button" data-tipo="${t}" class="${e.tipo === t ? "ativa" : ""}">${AG_NOMES[t]}${t === "primeira" ? " · " + ((ag.cfg && ag.cfg.dur.primeira) || 90) + " min" : t === "encontro" ? " · " + ((ag.cfg && ag.cfg.dur.encontro) || 60) + " min" : ""}</button>`).join("")}</div>
+      <div class="ag-chips" role="group" aria-label="Tipo">${Object.keys(AG_NOMES).filter(t => !MODO_SEC || !["pessoal","outro"].includes(t)).map(t => `<button type="button" data-tipo="${t}" class="${e.tipo === t ? "ativa" : ""}">${AG_NOMES[t]}${t === "primeira" ? " · " + ((ag.cfg && ag.cfg.dur.primeira) || 90) + " min" : t === "encontro" ? " · " + ((ag.cfg && ag.cfg.dur.encontro) || 60) + " min" : ""}</button>`).join("")}</div>
       ${temPac ? `<label for="ag-pac">Paciente</label><input id="ag-pac" class="campo" list="ag-pac-lista" placeholder="Digite o nome" value="${esc(e.nome || "")}" autocomplete="off">
         <datalist id="ag-pac-lista">${pacs.map(p => `<option value="${esc(p.nome)}">`).join("")}</datalist>
         <p class="aviso" id="ag-pac-info" style="margin:4px 0 0"></p>` :
@@ -4237,7 +4274,7 @@ function abrirEvento(e, pre){
       ${temPac ? `<label>Situação</label><div class="ag-chips" role="group" aria-label="Situação">
         <button type="button" data-st="agendado" class="${e.status !== "confirmado" && e.status !== "realizado" ? "ativa" : ""}">🟡 Não confirmado</button>
         <button type="button" data-st="confirmado" class="${e.status === "confirmado" ? "ativa" : ""}">🟢 Confirmado</button>
-        ${!novo && Date.now() >= fimDoEvento(e) ? `<button type="button" data-st="realizado" class="${e.status === "realizado" ? "ativa" : ""}">✓ Realizado</button>` : ""}</div>
+        ${!MODO_SEC && !novo && Date.now() >= fimDoEvento(e) ? `<button type="button" data-st="realizado" class="${e.status === "realizado" ? "ativa" : ""}">✓ Realizado</button>` : ""}</div>
         <p class="aviso" style="margin:2px 0 0">Confirmação no dia útil anterior: ${dataBR(diaConfirmar(e.data)).slice(0,5)}.</p>` : ""}
       ${e.pedeRemarcar ? `<div class="erro" style="margin:6px 0">⚠️ O paciente pediu para remarcar este horário.</div>` : ""}
       <label for="ag-obs">Observação</label><textarea id="ag-obs" class="campo" rows="2" maxlength="400">${esc(e.obs || "")}</textarea>
@@ -4254,6 +4291,8 @@ function abrirEvento(e, pre){
       if ($("ag-pac")){ const nome = $("ag-pac").value.trim(), p = pacs.find(x => x.nome.toLowerCase() === nome.toLowerCase()); e.nome = p ? p.nome : nome; e.pid = p ? p.id : null; }
     };
     const infoPac = () => { if (!$("ag-pac")) return; const nome = $("ag-pac").value.trim(), p = pacs.find(x => x.nome.toLowerCase() === nome.toLowerCase());
+      if (MODO_SEC && nome && !p) { $("ag-pac-info").innerHTML = `Paciente novo? <button type="button" class="btn btn-leve" id="ag-pac-novo" style="padding:0">➕ Cadastrar “${esc(nome)}”</button>`;
+        $("ag-pac-novo").onclick = async () => { try { const r = await apiAdmin("/api/sec/paciente", { nome }); listaPacientes.push(r.paciente); pacs.push(r.paciente); $("ag-pac-lista").insertAdjacentHTML("beforeend", `<option value="${esc(r.paciente.nome)}">`); infoPac(); } catch(err){ $("ag-pac-info").textContent = err.message; } }; return; }
       $("ag-pac-info").textContent = !nome ? "" : p ? `✓ Ligado à ficha · ${({ start:"Start", premium:"Premium", adefinir:"A definir", intermediario:"Intermediário" })[p.plano] || p.plano}` : "Paciente ainda sem ficha no app (fica só com o nome). Cadastre depois para ligar."; };
     if ($("ag-pac")) { $("ag-pac").oninput = infoPac; infoPac(); }
     if ($("ag-fim")) {
