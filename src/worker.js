@@ -322,6 +322,7 @@ function limparEvento(e, cfg) {
     diaTodo: diaTodo || undefined,
     ate: diaTodo ? (RX_DATA.test(e.ate || "") && e.ate >= e.data && diasEntreISO(e.data, e.ate) <= 90 ? e.ate : e.data) : undefined,
     gid: typeof e.gid === "string" ? e.gid.slice(0, 200) : undefined,
+    semResp: tipo !== "pessoal" && tipo !== "outro" && e.status !== "confirmado" && !!e.semResp ? true : undefined,   // recepção: paciente não respondeu à confirmação
     atualizado: Date.now(),
   };
 }
@@ -770,6 +771,22 @@ async function tokenValido(req, env) {
 }
 
 
+
+/* ----- recados da recepção para o Dr. (sem resposta / reagendado) ----- */
+async function avisarDr(env, titulo, corpo) {
+  for (const { name } of (await env.SUBS.list({ prefix: "adm:" })).keys) {
+    const reg = await env.SUBS.get(name, "json"); if (!reg) continue;
+    try { const r = await sendPush(reg.sub, JSON.stringify({ tipo: "vespera", title: titulo, body: corpo }), env); if (r.status === 404 || r.status === 410) await env.SUBS.delete(name); } catch (e) {}
+  }
+}
+async function novoRecado(env, r) {
+  const lista = (await env.SUBS.get("recados", "json")) || [];
+  lista.unshift({ id: novoId(), em: Date.now(), lido: false, ...r });
+  await env.SUBS.put("recados", JSON.stringify(lista.slice(0, 200)));
+  await avisarDr(env, r.tipo === "sem_resposta" ? "📨 Recepção: paciente sem resposta" : "📨 Recepção: paciente reagendado", r.texto);
+}
+const diaUtilAnterior = (data) => { let d = Date.parse(data + "T12:00:00Z"); do { d -= DIA; } while ([0, 6].includes(new Date(d).getUTCDay())); return new Date(d).toISOString().slice(0, 10); };
+const quandoTxt = (data) => { const hj = partesBR(Date.now()).iso, am = partesBR(Date.now() + DIA).iso; return data === hj ? "hoje" : data === am ? "amanhã" : DIAS[new Date(data + "T12:00:00Z").getUTCDay()] + " (" + data.slice(8) + "/" + data.slice(5, 7) + ")"; };
 /* ===================== ACESSO DA RECEPÇÃO (Val) =====================
    /secretaria · senha própria (definida pelo Dr. no painel) · só agenda e cadastro básico de paciente.
    Não vê financeiro, avaliações, condições de saúde, conversas, configurações; não marca "realizado". */
@@ -785,7 +802,7 @@ async function secValido(req, env) {
   if (!corpo || !sig || !iguais(sig, await hmacB64("sec:" + env.ADMIN_SENHA + ":" + cfg.v, corpo))) return false;
   try { return JSON.parse(new TextDecoder().decode(b64uDecode(corpo))).exp > Date.now(); } catch { return false; }
 }
-const ocultarPessoal = (e) => (e.tipo === "pessoal" || e.tipo === "outro") ? { id: e.id, data: e.data, hora: e.hora, dur: e.dur, tipo: e.tipo, titulo: "Ocupado", diaTodo: e.diaTodo, ate: e.ate, status: e.status, origem: e.origem, travado: true } : { ...e, gid: undefined };
+const ocultarPessoal = (e) => (e.tipo === "pessoal" || e.tipo === "outro") ? { id: e.id, data: e.data, hora: e.hora, dur: e.dur, tipo: e.tipo, titulo: "Compromisso Dr. Matheus", diaTodo: e.diaTodo, ate: e.ate, status: e.status, origem: e.origem, travado: true } : { ...e, gid: undefined };
 async function rotaSec(env, p, req, url) {
   if (p === "/api/sec/login" && req.method === "POST") {
     const b = await req.json().catch(() => ({}));
@@ -808,6 +825,27 @@ async function rotaSec(env, p, req, url) {
     await salvarPac(env, pac);
     return json({ ok: true, paciente: { id: pac.id, nome: pac.nome, plano: pac.plano } });
   }
+  if (p === "/api/sec/notas") {
+    if (req.method === "POST") { const b = await req.json().catch(() => ({})); await env.SUBS.put("sec:notas", JSON.stringify({ texto: txt(b.texto, 5000), em: Date.now() })); }
+    return json((await env.SUBS.get("sec:notas", "json")) || { texto: "", em: null });
+  }
+  if (p === "/api/sec/lembretes") {
+    if (req.method === "POST") {
+      const b = await req.json().catch(() => ({}));
+      const lista = (Array.isArray(b.lembretes) ? b.lembretes : []).slice(0, 100).map((x) => ({
+        id: /^[a-z0-9]{6,12}$/.test(x && x.id || "") ? x.id : novoId(), texto: txt(x && x.texto, 300).trim(),
+        data: RX_DATA.test(x && x.data || "") ? x.data : partesBR(Date.now()).iso, hora: RX_HORA.test(x && x.hora || "") ? x.hora : "09:00", feito: !!(x && x.feito) })).filter((x) => x.texto);
+      await env.SUBS.put("sec:lembretes", JSON.stringify(lista));
+    }
+    return json({ lembretes: (await env.SUBS.get("sec:lembretes", "json")) || [] });
+  }
+  if (p === "/api/sec/recado" && req.method === "POST") {   // "Sem resposta – avisar Dr. Matheus"
+    const b = await req.json().catch(() => ({}));
+    const lista = await lerAgenda(env), ev = lista.find((e) => e.id === b.id); if (!ev) return json({ erro: "não encontrado" }, 404);
+    ev.semResp = true; await gravarAgenda(env, lista);
+    await novoRecado(env, { tipo: "sem_resposta", evId: ev.id, nome: ev.nome, texto: `${ev.nome} não respondeu à confirmação de ${quandoTxt(ev.data)} às ${ev.hora}.` });
+    return json({ ok: true });
+  }
   if (p === "/api/sec/agenda") {
     if (req.method === "GET") {
       const r = await rotaAgenda(env, "/api/admin/agenda", req, {}, url); const d = await r.json();
@@ -823,6 +861,9 @@ async function rotaSec(env, p, req, url) {
       if (b.ev.status === "realizado") b.ev.status = alvo ? alvo.status : "agendado";
       if (alvo) { b.ev.cal = b.ev.cal; }
       const r = await rotaAgenda(env, "/api/admin/agenda", req, { acao: "salvar", ev: b.ev }, url); const d = await r.json();
+      // reagendou alguém que estava para amanhã (ou já na hora de confirmar): o Dr. fica sabendo
+      if (d.evento && alvo && (alvo.data !== d.evento.data || alvo.hora !== d.evento.hora) && partesBR(Date.now()).iso >= diaUtilAnterior(alvo.data) && alvo.data >= partesBR(Date.now()).iso)
+        await novoRecado(env, { tipo: "reagendado", evId: d.evento.id, nome: d.evento.nome, texto: `${d.evento.nome}: ${quandoTxt(alvo.data)} às ${alvo.hora} → ${quandoTxt(d.evento.data)} às ${d.evento.hora}.` });
       if (d.evento) d.evento = ocultarPessoal(d.evento);
       return json(d, r.status);
     }
@@ -1153,6 +1194,12 @@ Regras: use ponto como separador decimal; altura em metros (ex.: 1.75); se um va
     }
     { const r = await rotaAgenda(env, p, req, b, url); if (r) return r; }
     if (p.startsWith("/api/admin/google/")) { const r = await rotaGoogle(env, p, req, url, true); if (r) return r; }
+    if (p === "/api/admin/recados") {
+      let lista = (await env.SUBS.get("recados", "json")) || [];
+      if (b.lerTodos === true) { lista.forEach((r) => (r.lido = true)); await env.SUBS.put("recados", JSON.stringify(lista)); }
+      if (b.apagar) { lista = lista.filter((r) => r.id !== b.apagar); await env.SUBS.put("recados", JSON.stringify(lista)); }
+      return json({ recados: lista.slice(0, 60), naoLidos: lista.filter((r) => !r.lido).length });
+    }
     if (p === "/api/admin/secretaria") {
       const cfg = await secCfg(env);
       if (b.remover === true) { await env.SUBS.delete("sec:cfg"); return json({ ativo: false }); }

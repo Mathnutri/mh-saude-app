@@ -1,2 +1,1 @@
-Start com número personalizado de encontros
-Acesso da recepção (Val) em /secretaria — defina a senha no painel
+Recepção: painel da Val com confirmações, lembretes com som, anotações e alerta das 17h. Recados da Val no seu painel. Compromissos pessoais em azul.
