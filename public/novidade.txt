@@ -1,1 +1,1 @@
-Agenda: importação dos agendamentos do Google/Dietbox
+Correção na agenda

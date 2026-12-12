@@ -308,7 +308,7 @@ function limparEvento(e, cfg) {
   return {
     id: /^[a-z0-9]{12}$/.test(e.id || "") ? e.id : novoId(),
     data: e.data, hora: e.hora,
-    dur: Number.isInteger(dur) && dur >= 5 && dur <= 600 ? dur : (cfg.dur[tipo] || AG_TIPOS[tipo]),
+    dur: Number.isInteger(dur) && dur >= 5 && dur <= 1440 ? dur : (cfg.dur[tipo] || AG_TIPOS[tipo]),
     tipo, modo: e.modo === "online" ? "online" : "presencial",
     pid: ID_RE.test(e.pid || "") ? e.pid : null,
     nome: txt(e.nome, 60).trim(), titulo: txt(e.titulo, 80).trim(), obs: txt(e.obs, 400).trim(),
@@ -321,6 +321,7 @@ function limparEvento(e, cfg) {
     atualizado: Date.now(),
   };
 }
+const minutosDe = (h) => { const [a, b] = String(h || "0:0").split(":").map(Number); return a * 60 + (b || 0); };
 const ativo = (e) => e.status !== "cancelado" && e.status !== "faltou";
 const ehConsulta = (e) => e.tipo === "primeira" || e.tipo === "encontro";
 // muda o retorno na ficha com as mesmas regras do painel (confirmação antiga deixa de valer; retorno que já passou conta como realizado)
@@ -342,7 +343,9 @@ async function agendaParaFicha(env, lista, pid, alterado) {
   const pac = await env.SUBS.get("pac:" + pid, "json"); if (!pac) return;
   const hojeIso = partesBR(Date.now()).iso;
   let mudou = false;
-  const prox = lista.filter((e) => e.pid === pid && ehConsulta(e) && ativo(e) && e.status !== "realizado" && e.data >= hojeIso)[0];
+  const agoraBR = partesBR(Date.now()), agoraMin = agoraBR.h * 60 + agoraBR.min;
+  const aindaVem = (e) => e.data > hojeIso || (e.data === hojeIso && minutosDe(e.hora) + e.dur > agoraMin);   // hoje: só o que ainda não terminou
+  const prox = lista.filter((e) => e.pid === pid && ehConsulta(e) && ativo(e) && e.status !== "realizado" && aindaVem(e))[0];
   if (prox) mudou = definirRetorno(pac, prox.data, prox.hora, prox.cal) || mudou;
   else if (alterado && ehConsulta(alterado) && pac.retorno === alterado.data && (alterado.status === "cancelado" || alterado._movido)) mudou = definirRetorno(pac, null, null, false) || mudou;
   // encontros marcados como realizados
